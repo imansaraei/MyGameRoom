@@ -1,0 +1,430 @@
+using System.Collections.Generic;
+using CineHDMI.Ambilight;
+using CineHDMI.Screen;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace CineHDMI.UI
+{
+    /// <summary>
+    /// Lightweight world-space raycaster and sleek gradient laser + ring cursor visualizer
+    /// for Meta Quest Touch controllers and OVRHand tracking. Hidden during gameplay.
+    /// </summary>
+    public sealed class XrUiPointer : MonoBehaviour
+    {
+        private const float MaxRayLength = 10f;
+
+        [SerializeField] private Transform trackingSpace;
+        [SerializeField] private Transform rightControllerAnchor;
+        [SerializeField] private Transform leftControllerAnchor;
+        [SerializeField] private OVRHand rightHand;
+        [SerializeField] private OVRHand leftHand;
+        [SerializeField] private Canvas targetCanvas;
+        [SerializeField] private RectTransform panelRect;
+        [SerializeField] private ScreenPlacement screenPlacement;
+        [SerializeField] private ScreenBubbleDock bubbleDock;
+        [SerializeField] private RoomLightManager roomLightManager;
+
+        private readonly List<Selectable> _interactables = new List<Selectable>(40);
+        private readonly Dictionary<Graphic, Color> _baseColors = new Dictionary<Graphic, Color>(40);
+
+        private LineRenderer _laser;
+        private Transform _cursorRing;
+        private Selectable _hovered;
+        private Slider _draggingSlider;
+        private bool _lastRightPinch;
+        private bool _lastLeftPinch;
+        private bool _selectDownThisFrame;
+        private bool _selectHeldThisFrame;
+        private bool _activeIsHand;
+        private bool _hasActiveRay;
+        private Ray _activeRay;
+
+        public bool IsPointerOverPanel { get; private set; }
+        public bool IsPointerOverBubble { get; private set; }
+        public bool IsPointerOverLamp { get; private set; }
+        public bool IsUiBlocking => IsPointerOverPanel || IsPointerOverBubble || IsPointerOverLamp;
+        public bool ActiveIsHand => _activeIsHand;
+        public bool HandPointerEnabled { get; private set; } = true;
+        public OVRHand LeftHand => leftHand;
+        public OVRHand RightHand => rightHand;
+
+        private void Awake()
+        {
+            if (trackingSpace == null)
+            {
+                var rig = FindFirstObjectByType<OVRCameraRig>();
+                if (rig != null) trackingSpace = rig.trackingSpace;
+            }
+            if (screenPlacement == null) screenPlacement = FindFirstObjectByType<ScreenPlacement>();
+            if (bubbleDock == null) bubbleDock = FindFirstObjectByType<ScreenBubbleDock>();
+            if (roomLightManager == null) roomLightManager = FindFirstObjectByType<RoomLightManager>();
+            EnsurePointerPoseParent(rightHand);
+            EnsurePointerPoseParent(leftHand);
+            CreateVisuals();
+            RefreshInteractables();
+        }
+
+        public void SetHandPointerEnabled(bool enabled)
+        {
+            if (HandPointerEnabled == enabled) return;
+            HandPointerEnabled = enabled;
+            if (!enabled)
+            {
+                ClearHover();
+                _draggingSlider = null;
+            }
+        }
+
+        private void EnsurePointerPoseParent(OVRHand hand)
+        {
+            if (trackingSpace != null && hand != null && hand.PointerPose != null && hand.PointerPose.parent != trackingSpace)
+            {
+                hand.PointerPose.SetParent(trackingSpace, false);
+            }
+        }
+
+        private void CreateVisuals()
+        {
+            var beamShader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var beamMat = new Material(beamShader);
+            beamMat.color = Color.white;
+
+            var laserGo = new GameObject("XrUiLaser");
+            laserGo.transform.SetParent(transform, false);
+            _laser = laserGo.AddComponent<LineRenderer>();
+            _laser.positionCount = 2;
+            _laser.startWidth = 0.0022f;
+            _laser.endWidth = 0.0012f;
+            _laser.useWorldSpace = true;
+            _laser.material = beamMat;
+            _laser.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _laser.receiveShadows = false;
+            _laser.numCapVertices = 2;
+
+            var grad = new Gradient();
+            grad.SetKeys(
+                new[]
+                {
+                    new GradientColorKey(new Color(0.15f, 0.78f, 0.96f), 0f),
+                    new GradientColorKey(new Color(0.88f, 0.97f, 1.0f), 1f)
+                },
+                new[]
+                {
+                    new GradientAlphaKey(0.18f, 0f),
+                    new GradientAlphaKey(0.88f, 0.75f),
+                    new GradientAlphaKey(0.95f, 1f)
+                });
+            _laser.colorGradient = grad;
+            _laser.enabled = false;
+
+            // Flat glowing ring cursor quad aligned to panel surface
+            var cursorGo = new GameObject("XrUiCursorRing");
+            cursorGo.transform.SetParent(transform, false);
+            var sr = cursorGo.AddComponent<SpriteRenderer>();
+            sr.sprite = UiSkinGenerator.RingCursorSprite;
+            sr.color = new Color(0.32f, 0.92f, 1.0f, 0.95f);
+            sr.sortingOrder = 100;
+            cursorGo.transform.localScale = Vector3.one * 0.028f;
+            _cursorRing = cursorGo.transform;
+            _cursorRing.gameObject.SetActive(false);
+        }
+
+        public void RefreshInteractables()
+        {
+            _interactables.Clear();
+            _baseColors.Clear();
+            _hovered = null;
+            _draggingSlider = null;
+
+            if (targetCanvas == null) return;
+            targetCanvas.GetComponentsInChildren(true, _interactables);
+            foreach (var sel in _interactables)
+            {
+                if (sel != null && sel.targetGraphic != null && !_baseColors.ContainsKey(sel.targetGraphic))
+                {
+                    _baseColors[sel.targetGraphic] = sel.targetGraphic.color;
+                }
+            }
+        }
+
+        public void CacheBaseColor(Selectable sel)
+        {
+            if (sel != null && sel.targetGraphic != null)
+            {
+                _baseColors[sel.targetGraphic] = sel.targetGraphic.color;
+            }
+        }
+
+        public bool TryGetActiveRay(out Ray ray, out bool isHand)
+        {
+            ray = _activeRay;
+            isHand = _activeIsHand;
+            return _hasActiveRay;
+        }
+
+        public bool TryGetControllerRay(bool right, out Ray ray)
+        {
+            Transform anchor = right ? rightControllerAnchor : leftControllerAnchor;
+            if (anchor != null)
+            {
+                ray = new Ray(anchor.position, anchor.forward);
+                return true;
+            }
+            ray = default;
+            return false;
+        }
+
+        public bool GetSelectDown() => _selectDownThisFrame;
+        public bool GetSelectHeld() => _selectHeldThisFrame;
+
+        private void Update()
+        {
+            bool panelOpen = targetCanvas != null && targetCanvas.gameObject.activeInHierarchy && panelRect != null;
+            bool wallAim = screenPlacement != null && screenPlacement.IsWallSnapModeActive;
+            bool lampAim = roomLightManager != null && roomLightManager.IsInteracting;
+            bool allowHandRay = HandPointerEnabled || panelOpen || wallAim || lampAim;
+            UpdateActiveRayAndSelect(allowHandRay);
+
+            IsPointerOverPanel = false;
+            Vector3 hitPoint = Vector3.zero;
+            bool hasHit = false;
+
+            if (panelOpen && _hasActiveRay)
+            {
+                Plane plane = new Plane(-panelRect.forward, panelRect.position);
+                if (plane.Raycast(_activeRay, out float enter) && enter > 0.05f && enter < MaxRayLength)
+                {
+                    Vector3 worldHit = _activeRay.GetPoint(enter);
+                    Vector3 localHit = panelRect.InverseTransformPoint(worldHit);
+
+                    if (panelRect.rect.Contains(new Vector2(localHit.x, localHit.y)) || _draggingSlider != null)
+                    {
+                        IsPointerOverPanel = true;
+                        hitPoint = worldHit;
+                        hasHit = true;
+                        UpdatePanelInteraction(worldHit);
+                    }
+                    else
+                    {
+                        ClearHover();
+                    }
+                }
+                else
+                {
+                    ClearHover();
+                }
+            }
+            else
+            {
+                ClearHover();
+                _draggingSlider = null;
+            }
+
+            if (!_selectHeldThisFrame)
+            {
+                _draggingSlider = null;
+            }
+
+            bool bubbleHit = false;
+            bool nearDock = false;
+            Vector3 bubbleHitPoint = Vector3.zero;
+            if (bubbleDock != null)
+            {
+                bubbleDock.ProcessPointer(
+                    _activeRay,
+                    _hasActiveRay,
+                    _activeRay.origin,
+                    _selectDownThisFrame,
+                    _selectHeldThisFrame,
+                    IsPointerOverPanel,
+                    out bubbleHit,
+                    out nearDock,
+                    out bubbleHitPoint);
+            }
+            IsPointerOverBubble = bubbleHit;
+
+            bool lampHit = false;
+            Vector3 lampHitPoint = Vector3.zero;
+            if (roomLightManager != null)
+            {
+                roomLightManager.ProcessPointer(
+                    _activeRay,
+                    _hasActiveRay,
+                    _selectDownThisFrame,
+                    IsPointerOverPanel || bubbleHit || wallAim,
+                    panelOpen,
+                    out lampHit,
+                    out lampHitPoint);
+            }
+            IsPointerOverLamp = lampHit;
+
+            bool showBeam = _hasActiveRay && (panelOpen || wallAim || lampAim || bubbleHit || nearDock || lampHit);
+            if (_laser != null)
+            {
+                _laser.enabled = showBeam;
+                if (showBeam)
+                {
+                    Vector3 beamEnd;
+                    if (lampHit)
+                        beamEnd = lampHitPoint;
+                    else if (bubbleHit)
+                        beamEnd = bubbleHitPoint;
+                    else if (hasHit)
+                        beamEnd = hitPoint;
+                    else
+                        beamEnd = _activeRay.GetPoint((wallAim || lampAim) ? 5.0f : 1.5f);
+                    _laser.SetPosition(0, _activeRay.origin);
+                    _laser.SetPosition(1, beamEnd);
+                }
+            }
+
+            if (_cursorRing != null)
+            {
+                bool showDot = hasHit && panelOpen && !bubbleHit;
+                _cursorRing.gameObject.SetActive(showDot);
+                if (showDot)
+                {
+                    _cursorRing.position = hitPoint - panelRect.forward * 0.0035f;
+                    _cursorRing.rotation = panelRect.rotation;
+                    float targetScale = _selectHeldThisFrame ? 0.022f : (_hovered != null ? 0.032f : 0.026f);
+                    _cursorRing.localScale = Vector3.one * targetScale;
+                }
+            }
+        }
+
+        private void UpdateActiveRayAndSelect(bool allowHandRay)
+        {
+            _hasActiveRay = false;
+            _activeIsHand = false;
+            _selectDownThisFrame = false;
+            _selectHeldThisFrame = false;
+
+            OVRInput.Controller active = OVRInput.GetActiveController();
+            bool rCtrl = (active & OVRInput.Controller.RTouch) != 0 || (active == OVRInput.Controller.Touch);
+            bool lCtrl = (active & OVRInput.Controller.LTouch) != 0;
+            bool rCtrlInHand = OVRInput.GetControllerIsInHandState(OVRInput.Hand.HandRight) != OVRInput.ControllerInHandState.ControllerNotInHand;
+            bool lCtrlInHand = OVRInput.GetControllerIsInHandState(OVRInput.Hand.HandLeft) != OVRInput.ControllerInHandState.ControllerNotInHand;
+
+            bool rPinchNow = rightHand != null && rightHand.IsTracked && !rightHand.IsSystemGestureInProgress &&
+                             rightHand.GetFingerIsPinching(OVRHand.HandFinger.Index);
+            bool lPinchNow = leftHand != null && leftHand.IsTracked && !leftHand.IsSystemGestureInProgress &&
+                             leftHand.GetFingerIsPinching(OVRHand.HandFinger.Index);
+
+            bool rPinchDown = rPinchNow && !_lastRightPinch;
+            bool lPinchDown = lPinchNow && !_lastLeftPinch;
+            _lastRightPinch = rPinchNow;
+            _lastLeftPinch = lPinchNow;
+
+            if (rCtrl && rCtrlInHand && rightControllerAnchor != null)
+            {
+                _activeRay = new Ray(rightControllerAnchor.position, rightControllerAnchor.forward);
+                _hasActiveRay = true;
+                _selectDownThisFrame = OVRInput.GetDown(OVRInput.Button.SecondaryIndexTrigger);
+                _selectHeldThisFrame = OVRInput.Get(OVRInput.Button.SecondaryIndexTrigger);
+            }
+            else if (lCtrl && lCtrlInHand && leftControllerAnchor != null)
+            {
+                _activeRay = new Ray(leftControllerAnchor.position, leftControllerAnchor.forward);
+                _hasActiveRay = true;
+                _selectDownThisFrame = OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger);
+                _selectHeldThisFrame = OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger);
+            }
+            else if (allowHandRay && rightHand != null && rightHand.IsTracked && rightHand.IsPointerPoseValid && rightHand.PointerPose != null)
+            {
+                EnsurePointerPoseParent(rightHand);
+                _activeRay = new Ray(rightHand.PointerPose.position, rightHand.PointerPose.forward);
+                _hasActiveRay = true;
+                _activeIsHand = true;
+                _selectDownThisFrame = rPinchDown;
+                _selectHeldThisFrame = rPinchNow;
+            }
+            else if (allowHandRay && leftHand != null && leftHand.IsTracked && leftHand.IsPointerPoseValid && leftHand.PointerPose != null)
+            {
+                EnsurePointerPoseParent(leftHand);
+                _activeRay = new Ray(leftHand.PointerPose.position, leftHand.PointerPose.forward);
+                _hasActiveRay = true;
+                _activeIsHand = true;
+                _selectDownThisFrame = lPinchDown;
+                _selectHeldThisFrame = lPinchNow;
+            }
+        }
+
+        private void UpdatePanelInteraction(Vector3 worldHit)
+        {
+            if (_draggingSlider != null && _selectHeldThisFrame)
+            {
+                ApplySliderDrag(_draggingSlider, worldHit);
+                return;
+            }
+
+            Selectable best = null;
+            for (int i = _interactables.Count - 1; i >= 0; i--)
+            {
+                Selectable sel = _interactables[i];
+                if (sel == null || !sel.gameObject.activeInHierarchy || !sel.interactable) continue;
+                RectTransform rt = sel.transform as RectTransform;
+                if (rt == null) continue;
+                Vector3 local = rt.InverseTransformPoint(worldHit);
+                if (rt.rect.Contains(new Vector2(local.x, local.y)))
+                {
+                    best = sel;
+                    break;
+                }
+            }
+
+            if (best != _hovered)
+            {
+                ClearHover();
+                _hovered = best;
+                if (_hovered != null && _hovered.targetGraphic != null)
+                {
+                    Color baseCol = _baseColors.TryGetValue(_hovered.targetGraphic, out Color c)
+                        ? c
+                        : _hovered.targetGraphic.color;
+                    _hovered.targetGraphic.color = Color.Lerp(baseCol, new Color(0.88f, 0.96f, 1.0f, baseCol.a), 0.24f);
+                }
+            }
+
+            if (_hovered != null && _selectDownThisFrame)
+            {
+                if (_hovered is Button btn)
+                {
+                    btn.onClick.Invoke();
+                }
+                else if (_hovered is Toggle tog)
+                {
+                    tog.isOn = !tog.isOn;
+                }
+                else if (_hovered is Slider sld)
+                {
+                    _draggingSlider = sld;
+                    ApplySliderDrag(sld, worldHit);
+                }
+            }
+        }
+
+        private static void ApplySliderDrag(Slider slider, Vector3 worldHit)
+        {
+            RectTransform rt = slider.fillRect != null && slider.fillRect.parent is RectTransform areaRt
+                ? areaRt
+                : slider.transform as RectTransform;
+            if (rt == null) return;
+            Vector3 local = rt.InverseTransformPoint(worldHit);
+            Rect r = rt.rect;
+            if (r.width <= 0.001f) return;
+            float norm = Mathf.InverseLerp(r.xMin, r.xMax, local.x);
+            slider.normalizedValue = norm;
+        }
+
+        private void ClearHover()
+        {
+            if (_hovered != null && _hovered.targetGraphic != null &&
+                _baseColors.TryGetValue(_hovered.targetGraphic, out Color baseCol))
+            {
+                _hovered.targetGraphic.color = baseCol;
+            }
+            _hovered = null;
+        }
+    }
+}

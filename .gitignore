@@ -1,0 +1,49 @@
+# Unity generated
+MyGameRoom/Library/
+MyGameRoom/Temp/
+MyGameRoom/Obj/
+MyGameRoom/Build/
+MyGameRoom/Builds/
+MyGameRoom/Logs/
+MyGameRoom/UserSettings/
+MyGameRoom/.utmp/
+MyGameRoom/MemoryCaptures/
+MyGameRoom/Recordings/
+MyGameRoom/.vs/
+MyGameRoom/.idea/
+MyGameRoom/.vscode/
+MyGameRoom/*.csproj
+MyGameRoom/*.unityproj
+MyGameRoom/*.sln
+MyGameRoom/*.suo
+MyGameRoom/*.tmp
+MyGameRoom/*.user
+MyGameRoom/*.userprefs
+MyGameRoom/*.pidb
+MyGameRoom/*.booproj
+MyGameRoom/*.svd
+MyGameRoom/*.pdb
+MyGameRoom/*.mdb
+MyGameRoom/*.opendb
+MyGameRoom/*.VC.db
+MyGameRoom/*.apk
+MyGameRoom/*.aab
+MyGameRoom/*.unitypackage
+MyGameRoom/*.app
+MyGameRoom/Assets/Plugins/Android/*.aar.meta.bak
+
+# Keep compiled Android plugins so Unity opens cleanly out of the box
+!MyGameRoom/Assets/Plugins/Android/*.aar
+
+# Native Android / Gradle
+native/**/.gradle/
+native/**/build/
+native/**/.cxx/
+native/**/local.properties
+native/**/.idea/
+*.iml
+
+# OS / Misc
+.DS_Store
+Thumbs.db
+desktop.ini
