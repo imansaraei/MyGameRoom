@@ -66,6 +66,50 @@ namespace CineHDMI.Ambilight
             return _currentColors[index];
         }
 
+        /// <summary>
+        /// Evaluates the exact AmbilightRoomRelight attenuation curve on CPU at a single point
+        /// so hung wall picture frames reflect room light spill with zero extra GPU shader loops.
+        /// </summary>
+        public Color SampleRoomLightAt(Vector3 worldPos, Vector3 normal)
+        {
+            if (ActiveTotalLightCount <= 0 || settingsStore == null || !settingsStore.Current.ambilightEnabled)
+                return Color.black;
+
+            Vector3 n = normal.sqrMagnitude > 0.0001f ? normal.normalized : Vector3.back;
+            float r = 0f, g = 0f, b = 0f;
+            int count = Mathf.Min(ActiveTotalLightCount, _posRangeBuf.Length);
+
+            for (int i = 0; i < count; i++)
+            {
+                Vector4 pr = _posRangeBuf[i];
+                float range = Mathf.Max(pr.w, 0.1f);
+                Vector3 toLight = new Vector3(pr.x - worldPos.x, pr.y - worldPos.y, pr.z - worldPos.z);
+                float distSq = toLight.sqrMagnitude;
+                float invRange = 1f / range;
+                float ratio = distSq * (invRange * invRange);
+                float win = Mathf.Clamp01(1f - ratio * ratio);
+                if (win <= 0.001f) continue;
+
+                float atten = (win * win) / (distSq + 0.28f);
+                float invDist = 1f / Mathf.Sqrt(Mathf.Max(distSq, 1e-4f));
+                float ndotl = Mathf.Clamp01(Vector3.Dot(n, toLight * invDist));
+                float w = atten * ndotl;
+                Vector4 lc = _colorBuf[i];
+                r += lc.x * w;
+                g += lc.y * w;
+                b += lc.z * w;
+            }
+
+            // Soft highlight rolloff matching shader (HighlightAttenuation * 0.36)
+            float scale = 0.95f * 0.36f;
+            r *= scale; g *= scale; b *= scale;
+            float maxC = Mathf.Max(r, Mathf.Max(g, b));
+            if (maxC < 0.004f) return Color.black;
+            float tm = maxC / (1f + maxC * 1.15f);
+            float gain = tm / maxC;
+            return new Color(Mathf.Clamp01(r * gain), Mathf.Clamp01(g * gain), Mathf.Clamp01(b * gain), 1f);
+        }
+
         private void Awake()
         {
             if (settingsStore == null) settingsStore = FindFirstObjectByType<SettingsStore>();

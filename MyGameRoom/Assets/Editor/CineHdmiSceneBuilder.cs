@@ -6,6 +6,7 @@ using Meta.XR.EnvironmentDepth;
 using Meta.XR.MRUtilityKit;
 using CineHDMI.Ambilight;
 using CineHDMI.Core;
+using CineHDMI.Frames;
 using CineHDMI.Occlusion;
 using CineHDMI.Screen;
 using CineHDMI.UI;
@@ -38,9 +39,10 @@ namespace CineHDMI.Editor
         private const string HandPunchMatPath = "Assets/Materials/HandDepthPunchMat.mat";
         private const string RelightingMatPath = "Assets/Materials/AmbilightRelightingMat.mat";
         private const string RoomLightOrbMatPath = "Assets/Materials/RoomLightOrbMat.mat";
+        private const string PictureFrameMatPath = "Assets/Materials/PictureFrameMat.mat";
         private const string RegularFontPath = "Assets/Fonts/Inter-Regular.ttf";
         private const string BoldFontPath = "Assets/Fonts/Roboto-Bold.ttf";
-        private const string ApkOutputPath = "Builds/MyGameRoom-v2.0.0-p1.1.apk";
+        private const string ApkOutputPath = "Builds/MyGameRoom-v2.0.0-p2.apk";
 
         [MenuItem("MyGameRoom/Setup Project & Build Scene")]
         public static void SetupAndBuildScene()
@@ -112,8 +114,8 @@ namespace CineHDMI.Editor
             PlayerSettings.companyName = "Iman Saraei";
             PlayerSettings.productName = "My Game Room";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.mygameroom.app");
-            PlayerSettings.bundleVersion = "2.0.0-p1.1";
-            PlayerSettings.Android.bundleVersionCode = 2;
+            PlayerSettings.bundleVersion = "2.0.0-p2";
+            PlayerSettings.Android.bundleVersionCode = 3;
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -517,9 +519,16 @@ namespace CineHDMI.Editor
             var orbMat = new Material(orbShader);
             AssetDatabase.CreateAsset(orbMat, RoomLightOrbMatPath);
 
+            var frameShader = Shader.Find("MyGameRoom/PictureFrame") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var frameMat = new Material(frameShader);
+            AssetDatabase.CreateAsset(frameMat, PictureFrameMatPath);
+
             var ambSampler = systems.AddComponent<AmbilightSampler>();
             var roomLightMgr = systems.AddComponent<RoomLightManager>();
             var relightCtrl = systems.AddComponent<RelightingController>();
+            var photoLib = systems.AddComponent<PhotoLibraryStore>();
+            var photoSrv = systems.AddComponent<LocalPhotoServer>();
+            var frameMgr = systems.AddComponent<PictureFrameManager>();
             var panelCtrl = systems.AddComponent<SettingsPanelController>();
             var perfHud = systems.AddComponent<PerformanceHud>();
 
@@ -536,6 +545,7 @@ namespace CineHDMI.Editor
             WireSerialized(uiPointer, "screenPlacement", screenPlacement);
             WireSerialized(uiPointer, "bubbleDock", bubbleDock);
             WireSerialized(uiPointer, "roomLightManager", roomLightMgr);
+            WireSerialized(uiPointer, "pictureFrameManager", frameMgr);
 
             WireSerialized(screenPlacement, "screenRoot", screenRoot.transform);
             WireSerialized(screenPlacement, "screenRenderer", screenRenderer);
@@ -581,6 +591,15 @@ namespace CineHDMI.Editor
             WireSerialized(relightCtrl, "settingsStore", settingsStore);
             WireSerialized(relightCtrl, "screenPlacement", screenPlacement);
 
+            WireSerialized(photoSrv, "photoLibrary", photoLib);
+
+            WireSerialized(frameMgr, "settingsStore", settingsStore);
+            WireSerialized(frameMgr, "photoLibrary", photoLib);
+            WireSerialized(frameMgr, "relightingController", relightCtrl);
+            WireSerialized(frameMgr, "screenPlacement", screenPlacement);
+            WireSerialized(frameMgr, "mruk", mruk);
+            WireSerialized(frameMgr, "frameMaterial", frameMat);
+
             WireSerialized(panelCtrl, "panelCanvas", panelCanvas);
             WireSerialized(panelCtrl, "panelRect", panelRect);
             WireSerialized(panelCtrl, "glassBackplateRenderer", glassMr);
@@ -591,6 +610,9 @@ namespace CineHDMI.Editor
             WireSerialized(panelCtrl, "occlusionController", occlusionCtrl);
             WireSerialized(panelCtrl, "relightingController", relightCtrl);
             WireSerialized(panelCtrl, "roomLightManager", roomLightMgr);
+            WireSerialized(panelCtrl, "photoLibrary", photoLib);
+            WireSerialized(panelCtrl, "photoServer", photoSrv);
+            WireSerialized(panelCtrl, "pictureFrameManager", frameMgr);
             WireSerialized(panelCtrl, "uvcBridge", uvcBridge);
             WireSerialized(panelCtrl, "permissionCoordinator", permCoord);
             WireSerialized(panelCtrl, "xrUiPointer", uiPointer);
@@ -613,6 +635,7 @@ namespace CineHDMI.Editor
             WireSerialized(perfHud, "occlusionController", occlusionCtrl);
             WireSerialized(perfHud, "relightingController", relightCtrl);
             WireSerialized(perfHud, "roomLightManager", roomLightMgr);
+            WireSerialized(perfHud, "pictureFrameManager", frameMgr);
             WireSerialized(perfHud, "uvcBridge", uvcBridge);
 
             // 8. Save scene & add to Build Settings

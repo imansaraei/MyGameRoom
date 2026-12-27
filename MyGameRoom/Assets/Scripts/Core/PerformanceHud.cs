@@ -1,5 +1,6 @@
 using System.Text;
 using CineHDMI.Ambilight;
+using CineHDMI.Frames;
 using CineHDMI.Occlusion;
 using CineHDMI.Screen;
 using CineHDMI.UI;
@@ -32,6 +33,7 @@ namespace CineHDMI.Core
         [SerializeField] private OcclusionController occlusionController;
         [SerializeField] private RelightingController relightingController;
         [SerializeField] private RoomLightManager roomLightManager;
+        [SerializeField] private PictureFrameManager pictureFrameManager;
         [SerializeField] private UvcVideoBridge uvcBridge;
 
         private readonly StringBuilder _sb = new StringBuilder(224);
@@ -50,6 +52,7 @@ namespace CineHDMI.Core
             if (occlusionController == null) occlusionController = FindFirstObjectByType<OcclusionController>();
             if (relightingController == null) relightingController = FindFirstObjectByType<RelightingController>();
             if (roomLightManager == null) roomLightManager = FindFirstObjectByType<RoomLightManager>();
+            if (pictureFrameManager == null) pictureFrameManager = FindFirstObjectByType<PictureFrameManager>();
             if (uvcBridge == null) uvcBridge = FindFirstObjectByType<UvcVideoBridge>();
 
             Font fallback = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -116,8 +119,9 @@ namespace CineHDMI.Core
             bool aiming = screenPlacement.IsWallSnapModeActive;
             bool lampMove = roomLightManager != null && roomLightManager.IsMovingLamp;
             bool lampLink = roomLightManager != null && roomLightManager.IsPickingScreenPoint;
+            bool framePlace = pictureFrameManager != null && pictureFrameManager.IsPlacingFrame;
             string notice = screenPlacement.ActiveNotice;
-            bool needsAttention = !live || aiming || lampMove || lampLink || !string.IsNullOrEmpty(notice);
+            bool needsAttention = !live || aiming || lampMove || lampLink || framePlace || !string.IsNullOrEmpty(notice);
 
             // Float cleanly beneath the hand-tracked Liquid Glass control bubbles
             float yPos = -(screenPlacement.ScreenHeightMeters * 0.5f) - 0.185f;
@@ -129,12 +133,14 @@ namespace CineHDMI.Core
 
             if (statusDot != null)
             {
-                statusDot.color = (aiming || lampMove || lampLink) ? ColAimDot : (live ? ColLiveDot : ColStandbyDot);
+                statusDot.color = (aiming || lampMove || lampLink || framePlace) ? ColAimDot : (live ? ColLiveDot : ColStandbyDot);
             }
 
             if (hudTitleText != null)
             {
-                if (lampLink)
+                if (framePlace)
+                    hudTitleText.text = "PLACE FRAME";
+                else if (lampLink)
                     hudTitleText.text = "LINK SCREEN";
                 else if (lampMove)
                     hudTitleText.text = "PLACE LAMP";
@@ -152,7 +158,9 @@ namespace CineHDMI.Core
 
             if (!showFull)
             {
-                if (lampLink)
+                if (framePlace)
+                    hudText.text = "Aim at a scanned wall & Pinch to hang (or [B] Cancel)";
+                else if (lampLink)
                     hudText.text = "Point at the TV screen & Pinch to link color (or [B] Cancel)";
                 else if (lampMove)
                     hudText.text = "Aim at any wall/surface & Pinch to place (or [B] Cancel)";

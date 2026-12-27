@@ -2,7 +2,13 @@
 
 Standalone **Meta Quest 3 / 3S** Mixed Reality living cinema & interactive room-lighting app built on the foundation of **CineHDMI** (`com.mygameroom.app` installs side-by-side alongside `CineHDMI`).
 
-## What's New in v2.0 — Phase 1
+## What's New in v2.0 — Phase 2
+
+- **Wall Picture Frames (Up to 12):** Hang resizable photo frames on any scanned wall in 4 architectural styles (**Frameless Glass**, **Matte Black**, **Warm Oak**, **Gallery White** with inner mat). Each frame reflects live room Ambilight spill from your screen and placed orbs with zero extra GPU shader loops.
+- **Built-in Wi-Fi Phone Uploader (QR Code):** Open **Frames → Phone QR**, turn on **Wi-Fi Upload**, and scan the QR code with your phone on the same Wi-Fi (no Google login or app needed). Supports JPG, PNG, WebP, and iPhone HEIC (automatically resized to crisp JPEG on your phone and stored locally on Quest 3).
+- **Local Folder Loading:** Automatically scans your headset's `Frames/` folder and `/sdcard/Pictures/MyGameRoom`.
+
+## Phase 1 Features (Included)
 
 - **Unified 24-Light Per-Light Engine:** Expands Ambilight from 10 fixed zones to **24 simultaneous lights** (`10` screen edge zones + up to `14` custom placed room lamps) inside a single GPU pass with zero URP light-loop overhead.
 - **Placeable Orbs, Bulbs & Wall Pucks:** Spawn glowing **Orbs**, frosted **Bulbs**, or flat **Wall Pucks** anywhere in your room — snapped onto scanned walls, ceiling, floor, tables, or floating freely in space.
@@ -16,8 +22,8 @@ Standalone **Meta Quest 3 / 3S** Mixed Reality living cinema & interactive room-
 - **Phase 3:** Polish, extra lamp/frame styles & final v2.0 release.
 
 ## Quick Install (Quest 3 / 3S)
-1. Download **`MyGameRoom-v2.0.0-p1.apk`** from the [Releases](../../releases) page.
-2. Sideload onto your Quest 3 / 3S via SideQuest, a file manager, or `adb install -r MyGameRoom-v2.0.0-p1.apk`.
+1. Download **`MyGameRoom-v2.0.0-p2.apk`** from the [Releases](../../releases) page.
+2. Sideload onto your Quest 3 / 3S via SideQuest, a file manager, or `adb install -r MyGameRoom-v2.0.0-p2.apk`.
 3. Allow **Connected cameras**, **Spatial / Scene data**, and the **USB capture card** prompt on first launch.
 
 ## License

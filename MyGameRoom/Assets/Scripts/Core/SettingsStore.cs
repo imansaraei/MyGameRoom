@@ -88,6 +88,53 @@ namespace CineHDMI.Core
     }
 
     [Serializable]
+    public sealed class WallPictureFrame
+    {
+        public string id = string.Empty;
+        public string label = "Frame 1";
+        public string imageFileName = string.Empty;
+        public int frameStyle = 0; // 0=Glass, 1=Matte Black, 2=Warm Oak, 3=Gallery White
+        public float widthMeters = 0.65f;
+        public float aspectRatio = 1.333f;
+        public float posX;
+        public float posY = 1.55f;
+        public float posZ = 2.0f;
+        public float normX;
+        public float normY;
+        public float normZ = -1f;
+        public float ambilightGlow = 0.55f;
+        public bool enabled = true;
+
+        public Vector3 Position
+        {
+            get => new Vector3(posX, posY, posZ);
+            set { posX = value.x; posY = value.y; posZ = value.z; }
+        }
+
+        public Vector3 WallNormal
+        {
+            get
+            {
+                var n = new Vector3(normX, normY, normZ);
+                return n.sqrMagnitude > 0.0001f ? n.normalized : Vector3.back;
+            }
+            set
+            {
+                var n = value.sqrMagnitude > 0.0001f ? value.normalized : Vector3.back;
+                normX = n.x; normY = n.y; normZ = n.z;
+            }
+        }
+
+        public void Clamp()
+        {
+            frameStyle = Mathf.Clamp(frameStyle, 0, 3);
+            widthMeters = Mathf.Clamp(widthMeters, 0.25f, 2.40f);
+            aspectRatio = Mathf.Clamp(aspectRatio, 0.40f, 2.80f);
+            ambilightGlow = Mathf.Clamp01(ambilightGlow);
+        }
+    }
+
+    [Serializable]
     public sealed class AppSettings
     {
         // Screen
@@ -135,6 +182,7 @@ namespace CineHDMI.Core
         public float ambilightSmoothing = 0.22f;
         public ScreenLightOverride[] screenLights;
         public List<CustomRoomLight> customLights = new List<CustomRoomLight>();
+        public List<WallPictureFrame> pictureFrames = new List<WallPictureFrame>();
 
         public void EnsureLightsInitialized()
         {
@@ -159,6 +207,8 @@ namespace CineHDMI.Core
 
             if (customLights == null) customLights = new List<CustomRoomLight>();
             if (customLights.Count > 14) customLights.RemoveRange(14, customLights.Count - 14);
+            if (pictureFrames == null) pictureFrames = new List<WallPictureFrame>();
+            if (pictureFrames.Count > 12) pictureFrames.RemoveRange(12, pictureFrames.Count - 12);
         }
 
         public void Clamp()
@@ -187,6 +237,12 @@ namespace CineHDMI.Core
                 if (customLights[i] == null) customLights[i] = new CustomRoomLight { id = Guid.NewGuid().ToString("N") };
                 if (string.IsNullOrEmpty(customLights[i].id)) customLights[i].id = Guid.NewGuid().ToString("N");
                 customLights[i].Clamp();
+            }
+            for (int i = 0; i < pictureFrames.Count; i++)
+            {
+                if (pictureFrames[i] == null) pictureFrames[i] = new WallPictureFrame { id = Guid.NewGuid().ToString("N") };
+                if (string.IsNullOrEmpty(pictureFrames[i].id)) pictureFrames[i].id = Guid.NewGuid().ToString("N");
+                pictureFrames[i].Clamp();
             }
         }
 

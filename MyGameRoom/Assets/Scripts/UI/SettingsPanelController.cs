@@ -1,5 +1,6 @@
 using CineHDMI.Ambilight;
 using CineHDMI.Core;
+using CineHDMI.Frames;
 using CineHDMI.Occlusion;
 using CineHDMI.Screen;
 using CineHDMI.Video;
@@ -49,6 +50,9 @@ namespace CineHDMI.UI
         [SerializeField] private OcclusionController occlusionController;
         [SerializeField] private RelightingController relightingController;
         [SerializeField] private RoomLightManager roomLightManager;
+        [SerializeField] private PhotoLibraryStore photoLibrary;
+        [SerializeField] private LocalPhotoServer photoServer;
+        [SerializeField] private PictureFrameManager pictureFrameManager;
         [SerializeField] private UvcVideoBridge uvcBridge;
         [SerializeField] private PermissionCoordinator permissionCoordinator;
         [SerializeField] private XrUiPointer xrUiPointer;
@@ -65,10 +69,10 @@ namespace CineHDMI.UI
         private float _openAnimProgress = 1f;
         private Mesh _glassSlabMesh;
 
-        // Tab containers & buttons
-        private readonly GameObject[] _tabContainers = new GameObject[4];
-        private readonly Button[] _tabButtons = new Button[4];
-        private readonly Text[] _tabTexts = new Text[4];
+        // Tab containers & buttons (5 tabs: Screen | Occlusion | Ambilight | Frames | Display)
+        private readonly GameObject[] _tabContainers = new GameObject[5];
+        private readonly Button[] _tabButtons = new Button[5];
+        private readonly Text[] _tabTexts = new Text[5];
 
         // Header refs
         private Image _hdmiPillBg;
@@ -187,6 +191,38 @@ namespace CineHDMI.UI
         private Slider _inspSmoothSlider;
         private Text _inspSmoothValText;
 
+        // Frames tab refs
+        private Text _framesStatusText;
+        private Text _framesCountHintText;
+        private Button _btnWifiUpload;
+        private Text _txtWifiUpload;
+        private Image _dotWifiUpload;
+        private Button _btnFramesViewInsp;
+        private Text _txtFramesViewInsp;
+        private Button _btnFramesViewQr;
+        private Text _txtFramesViewQr;
+        private GameObject _framesInspView;
+        private GameObject _framesQrView;
+        private bool _framesShowQr;
+        private readonly Button[] _frameSelButtons = new Button[PictureFrameManager.MaxFrames];
+        private readonly Text[] _frameSelTexts = new Text[PictureFrameManager.MaxFrames];
+        private readonly Image[] _frameSelDots = new Image[PictureFrameManager.MaxFrames];
+        private Text _frameTitleText;
+        private Button _btnFrameEnable;
+        private Text _txtFrameEnable;
+        private Image _dotFrameEnable;
+        private RawImage _framePreviewImg;
+        private Text _framePhotoNameText;
+        private readonly Button[] _frameStyleBtns = new Button[4];
+        private readonly Text[] _frameStyleTexts = new Text[4];
+        private Slider _frameWidthSlider;
+        private Text _frameWidthValText;
+        private Slider _frameSpillSlider;
+        private Text _frameSpillValText;
+        private RawImage _qrRawImage;
+        private Text _qrUrlText;
+        private Text _qrStatusText;
+
         private static readonly string[] ZoneLabels = { "TL1", "TL2", "TR1", "TR2", "L", "R", "BL1", "BL2", "BR1", "BR2" };
         private static readonly Color[] MoodPresetColors =
         {
@@ -228,6 +264,9 @@ namespace CineHDMI.UI
             if (occlusionController == null) occlusionController = FindFirstObjectByType<OcclusionController>();
             if (relightingController == null) relightingController = FindFirstObjectByType<RelightingController>();
             if (roomLightManager == null) roomLightManager = FindFirstObjectByType<RoomLightManager>();
+            if (photoLibrary == null) photoLibrary = FindFirstObjectByType<PhotoLibraryStore>();
+            if (photoServer == null) photoServer = FindFirstObjectByType<LocalPhotoServer>();
+            if (pictureFrameManager == null) pictureFrameManager = FindFirstObjectByType<PictureFrameManager>();
             if (uvcBridge == null) uvcBridge = FindFirstObjectByType<UvcVideoBridge>();
             if (permissionCoordinator == null) permissionCoordinator = FindFirstObjectByType<PermissionCoordinator>();
             if (xrUiPointer == null) xrUiPointer = FindFirstObjectByType<XrUiPointer>();
@@ -250,6 +289,13 @@ namespace CineHDMI.UI
                 roomLightManager.OnSelectionChanged += OnLightSelectionChanged;
                 roomLightManager.OnLightsListChanged += OnLightsListChanged;
             }
+            if (pictureFrameManager != null)
+            {
+                pictureFrameManager.OnSelectionChanged += OnFrameSelectionChanged;
+                pictureFrameManager.OnFramesListChanged += OnFramesListChanged;
+            }
+            if (photoLibrary != null) photoLibrary.OnLibraryChanged += OnPhotoLibraryChanged;
+            if (photoServer != null) photoServer.OnServerStateChanged += OnPhotoServerChanged;
         }
 
         private void OnDisable()
@@ -260,7 +306,19 @@ namespace CineHDMI.UI
                 roomLightManager.OnSelectionChanged -= OnLightSelectionChanged;
                 roomLightManager.OnLightsListChanged -= OnLightsListChanged;
             }
+            if (pictureFrameManager != null)
+            {
+                pictureFrameManager.OnSelectionChanged -= OnFrameSelectionChanged;
+                pictureFrameManager.OnFramesListChanged -= OnFramesListChanged;
+            }
+            if (photoLibrary != null) photoLibrary.OnLibraryChanged -= OnPhotoLibraryChanged;
+            if (photoServer != null) photoServer.OnServerStateChanged -= OnPhotoServerChanged;
         }
+
+        private void OnFrameSelectionChanged(string _) => SyncFramesInspector();
+        private void OnFramesListChanged() { SyncFramesInspector(); xrUiPointer?.RefreshInteractables(); }
+        private void OnPhotoLibraryChanged() => SyncFramesInspector();
+        private void OnPhotoServerChanged() => SyncFramesInspector();
 
         private void OnLightSelectionChanged(string _)
         {
@@ -316,8 +374,9 @@ namespace CineHDMI.UI
             {
                 bool wallSnapActive = screenPlacement != null && screenPlacement.IsWallSnapModeActive;
                 bool lampInteracting = roomLightManager != null && roomLightManager.IsInteracting;
+                bool framePlacing = pictureFrameManager != null && pictureFrameManager.IsPlacingFrame;
                 // RawButton ensures [B] and [Y] work reliably even when only a single controller is active
-                bool toggleB = !wallSnapActive && !lampInteracting && OVRInput.GetDown(OVRInput.RawButton.B);
+                bool toggleB = !wallSnapActive && !lampInteracting && !framePlacing && OVRInput.GetDown(OVRInput.RawButton.B);
                 bool toggleY = OVRInput.GetDown(OVRInput.RawButton.Y);
                 if (toggleB || toggleY)
                 {
@@ -405,8 +464,8 @@ namespace CineHDMI.UI
 
         public void SelectTab(int index)
         {
-            _activeTab = Mathf.Clamp(index, 0, 3);
-            for (int i = 0; i < 4; i++)
+            _activeTab = Mathf.Clamp(index, 0, 4);
+            for (int i = 0; i < 5; i++)
             {
                 if (_tabContainers[i] != null)
                     _tabContainers[i].SetActive(i == _activeTab);
@@ -419,6 +478,7 @@ namespace CineHDMI.UI
                     _tabTexts[i].color = (i == _activeTab) ? Color.white : ColTextMuted;
                 }
             }
+            if (_activeTab == 3) SyncFramesInspector();
             xrUiPointer?.RefreshInteractables();
         }
 
@@ -496,21 +556,23 @@ namespace CineHDMI.UI
 
             MakePillButton(panelRect, "CloseBtn", 1244f, -46f, 188f, 66f, "Close", ColRose, () => SetOpen(false), out _);
 
-            // 2. Segmented 4-Tab Switcher (y: -146..-230)
+            // 2. Segmented 5-Tab Switcher (y: -146..-230)
             RectTransform tabBar = MakeSlicedBox(panelRect, "TabBar", 40f, -146f, 1400f, 84f, UiSkinGenerator.CapsuleSprite, ColTabBar);
-            string[] tabLabels = { "Screen", "Occlusion", "Ambilight", "Display" };
-            for (int i = 0; i < 4; i++)
+            string[] tabLabels = { "Screen", "Occlusion", "Ambilight", "Frames", "Display" };
+            for (int i = 0; i < 5; i++)
             {
                 int idx = i;
-                float tx = 10f + i * 346f;
-                _tabButtons[i] = MakePillButton(tabBar, $"Tab_{tabLabels[i]}", tx, -10f, 340f, 64f, tabLabels[i], i == 0 ? ColAccent : new Color(0f, 0f, 0f, 0.01f), () => SelectTab(idx), out _tabTexts[i]);
+                float tx = 10f + i * 277f;
+                _tabButtons[i] = MakePillButton(tabBar, $"Tab_{tabLabels[i]}", tx, -10f, 272f, 64f, tabLabels[i], i == 0 ? ColAccent : new Color(0f, 0f, 0f, 0.01f), () => SelectTab(idx), out _tabTexts[i]);
+                _tabTexts[i].fontSize = 23;
             }
 
             // 3. Tab Content Cards (y: -252..-976, height 724)
             _tabContainers[0] = BuildScreenTab();
             _tabContainers[1] = BuildOcclusionTab();
             _tabContainers[2] = BuildAmbilightTab();
-            _tabContainers[3] = BuildDisplayTab();
+            _tabContainers[3] = BuildFramesTab();
+            _tabContainers[4] = BuildDisplayTab();
 
             // 4. Persistent Footer Card (y: -1004..-1104)
             RectTransform footCard = MakeSlicedBox(panelRect, "FooterCard", 40f, -1004f, 1400f, 100f, UiSkinGenerator.CardSprite, ColCard);
@@ -527,7 +589,7 @@ namespace CineHDMI.UI
                 screenPlacement?.RecenterInFrontOfUser(savePose: true);
             }, out _);
 
-            MakeText(footCard, "RoadmapText", 640f, -14f, 730f, 72f, "My Game Room v2.0.0-p1.1", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
+            MakeText(footCard, "RoadmapText", 640f, -14f, 730f, 72f, "My Game Room v2.0.0-p2", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
 
             SelectTab(0);
             SyncFromSettings();
@@ -1183,6 +1245,292 @@ namespace CineHDMI.UI
                 if (_inspGlowValText != null) _inspGlowValText.text = $"{lamp.glowIntensity:F2}x";
                 if (_inspSmoothValText != null) _inspSmoothValText.text = $"{Mathf.RoundToInt(lamp.smoothing * 100f)}%";
             }
+
+            _suppressCallbacks = prevSuppress;
+        }
+
+        private GameObject BuildFramesTab()
+        {
+            RectTransform card = MakeSlicedBox(panelRect, "FramesTabCard", 40f, -252f, 1400f, 724f, UiSkinGenerator.CardSprite, ColCard);
+            MakeText(card, "FramesTitle", 36f, -20f, 500f, 44f, "WALL PICTURE FRAMES", 24, boldFont, ColAccent, TextAnchor.MiddleLeft);
+
+            // Sub-view switcher: Inspector | Phone QR
+            RectTransform subBar = MakeSlicedBox(card, "FramesSubBar", 560f, -18f, 408f, 48f, UiSkinGenerator.CapsuleSprite, ColTabBar);
+            _btnFramesViewInsp = MakePillButton(subBar, "FramesSubInsp", 4f, -4f, 196f, 40f, "Inspector", ColAccent, () => SetFramesSubView(false), out _txtFramesViewInsp);
+            _btnFramesViewQr = MakePillButton(subBar, "FramesSubQr", 208f, -4f, 196f, 40f, "Phone QR", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(true), out _txtFramesViewQr);
+            _txtFramesViewInsp.fontSize = 20;
+            _txtFramesViewQr.fontSize = 20;
+
+            _framesStatusText = MakeText(card, "FramesStatus", 988f, -20f, 376f, 44f, "0 / 12 Frames · 0 Photos", 20, boldFont, ColTextMuted, TextAnchor.MiddleRight);
+
+            // Top action bar
+            MakePillButton(card, "AddFrameBtn", 36f, -80f, 230f, 62f, "+ Add Frame", ColAccent, () =>
+            {
+                pictureFrameManager?.AddFrame(1);
+                SetFramesSubView(false);
+                SyncFramesInspector();
+                xrUiPointer?.RefreshInteractables();
+            }, out _);
+
+            _btnWifiUpload = MakeDotToggleButton(card, "WifiUploadBtn", 282f, -80f, 290f, 62f, "Wi-Fi Upload: OFF", ColBtn, () =>
+            {
+                if (photoServer == null) return;
+                photoServer.ToggleServer();
+                if (photoServer.IsRunning) SetFramesSubView(true);
+                SyncFramesInspector();
+            }, out _txtWifiUpload, out _dotWifiUpload);
+
+            MakePillButton(card, "RefreshPhotosBtn", 588f, -80f, 224f, 62f, "Refresh", ColBtn, () =>
+            {
+                photoLibrary?.RefreshLibrary();
+                SyncFramesInspector();
+            }, out _);
+
+            MakeText(card, "FramesHint", 826f, -80f, 538f, 62f, "Upload from phone via QR or copy to Pictures/MyGameRoom", 18, regularFont, ColTextMuted, TextAnchor.MiddleRight);
+
+            // Left selector card (12 frame slots)
+            RectTransform listCard = MakeSlicedBox(card, "FramesListCard", 36f, -158f, 520f, 530f, UiSkinGenerator.CardSprite, new Color(0.10f, 0.12f, 0.18f, 0.36f));
+            MakeText(listCard, "FramesListHdr", 18f, -14f, 484f, 28f, "HUNG FRAMES (12 MAX)", 18, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
+
+            for (int i = 0; i < PictureFrameManager.MaxFrames; i++)
+            {
+                int slot = i;
+                int row = i / 2;
+                int col = i % 2;
+                float bx = 18f + col * 248f;
+                float by = -52f - row * 64f;
+                _frameSelButtons[i] = MakeDotToggleButton(listCard, $"SelFrame_{i}", bx, by, 236f, 54f, $"Frame {i + 1}", ColBtn, () =>
+                {
+                    if (settingsStore == null || slot >= settingsStore.Current.pictureFrames.Count) return;
+                    pictureFrameManager?.SelectFrame(settingsStore.Current.pictureFrames[slot].id);
+                    SetFramesSubView(false);
+                    SyncFramesInspector();
+                }, out _frameSelTexts[i], out _frameSelDots[i]);
+                _frameSelTexts[i].fontSize = 19;
+                _frameSelButtons[i].gameObject.SetActive(false);
+            }
+
+            _framesCountHintText = MakeText(listCard, "FramesCountHint", 18f, -456f, 484f, 56f, "No frames yet — tap '+ Add Frame' to hang one on a wall.", 18, regularFont, ColTextMuted, TextAnchor.MiddleLeft);
+
+            // Right card (Inspector OR Phone QR)
+            RectTransform rightCard = MakeSlicedBox(card, "FramesRightCard", 580f, -158f, 784f, 530f, UiSkinGenerator.CardSprite, new Color(0.10f, 0.12f, 0.18f, 0.36f));
+
+            // Inspector view
+            var inspGo = new GameObject("FramesInspectorView");
+            inspGo.transform.SetParent(rightCard, false);
+            var inspRt = inspGo.AddComponent<RectTransform>();
+            inspRt.anchorMin = Vector2.zero; inspRt.anchorMax = Vector2.one;
+            inspRt.offsetMin = Vector2.zero; inspRt.offsetMax = Vector2.zero;
+            _framesInspView = inspGo;
+
+            _frameTitleText = MakeText(inspRt, "FrameTitle", 24f, -16f, 296f, 54f, "No Frame Selected", 24, boldFont, ColTextPrimary, TextAnchor.MiddleLeft);
+            MakePillButton(inspRt, "FrameMoveBtn", 332f, -16f, 132f, 54f, "Move", ColBtn, () =>
+            {
+                if (pictureFrameManager != null && !string.IsNullOrEmpty(pictureFrameManager.SelectedFrameId))
+                    pictureFrameManager.StartPlaceFrame(pictureFrameManager.SelectedFrameId);
+            }, out _);
+            _btnFrameEnable = MakeDotToggleButton(inspRt, "FrameEnableBtn", 476f, -16f, 150f, 54f, "ON", ColGreen, () =>
+            {
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null || settingsStore == null) return;
+                f.enabled = !f.enabled;
+                settingsStore.NotifyChanged(immediateSave: true);
+                pictureFrameManager?.SyncVisualsFromSettings();
+                SyncFramesInspector();
+            }, out _txtFrameEnable, out _dotFrameEnable);
+            MakePillButton(inspRt, "FrameDelBtn", 638f, -16f, 122f, 54f, "Delete", ColRose, () =>
+            {
+                if (pictureFrameManager != null && !string.IsNullOrEmpty(pictureFrameManager.SelectedFrameId))
+                    pictureFrameManager.DeleteFrame(pictureFrameManager.SelectedFrameId);
+            }, out _);
+
+            // Photo thumbnail preview + Prev/Next picker
+            var prevBox = MakeSlicedBox(inspRt, "PhotoPreviewBox", 24f, -86f, 192f, 144f, UiSkinGenerator.CardSprite, new Color(0.06f, 0.08f, 0.12f, 0.9f));
+            var prevGo = new GameObject("PhotoPreviewRaw");
+            prevGo.transform.SetParent(prevBox, false);
+            var prt = prevGo.AddComponent<RectTransform>();
+            prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one;
+            prt.offsetMin = new Vector2(4f, 4f); prt.offsetMax = new Vector2(-4f, -4f);
+            _framePreviewImg = prevGo.AddComponent<RawImage>();
+            _framePreviewImg.color = Color.white;
+
+            MakePillButton(inspRt, "PhotoPrevBtn", 236f, -92f, 130f, 58f, "< Prev", ColBtn, () => pictureFrameManager?.CyclePhotoForSelected(-1), out _);
+            MakePillButton(inspRt, "PhotoNextBtn", 380f, -92f, 130f, 58f, "Next >", ColBtn, () => pictureFrameManager?.CyclePhotoForSelected(1), out _);
+            MakePillButton(inspRt, "PhotoOpenQrBtn", 524f, -92f, 236f, 58f, "Upload via Phone", ColAccent, () =>
+            {
+                if (photoServer != null && !photoServer.IsRunning) photoServer.StartServer();
+                SetFramesSubView(true);
+                SyncFramesInspector();
+            }, out Text openQrTxt);
+            openQrTxt.fontSize = 20;
+
+            _framePhotoNameText = MakeText(inspRt, "PhotoNameTxt", 236f, -162f, 524f, 62f, "Default Art (upload photos via Phone QR)", 19, regularFont, ColTextMuted, TextAnchor.MiddleLeft);
+
+            // Style row: Glass | Black | Oak | Gallery
+            MakeText(inspRt, "StyleLbl", 24f, -244f, 240f, 28f, "FRAME STYLE", 18, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
+            string[] styleNames = { "Glass", "Black", "Oak", "Gallery" };
+            for (int st = 0; st < 4; st++)
+            {
+                int styleIdx = st;
+                _frameStyleBtns[st] = MakePillButton(inspRt, $"Style_{styleNames[st]}", 24f + st * 186f, -278f, 176f, 50f, styleNames[st], ColBtn, () =>
+                {
+                    WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                    if (f == null || settingsStore == null) return;
+                    f.frameStyle = styleIdx;
+                    settingsStore.NotifyChanged(immediateSave: true);
+                    pictureFrameManager?.SyncVisualsFromSettings();
+                    SyncFramesInspector();
+                }, out _frameStyleTexts[st]);
+                _frameStyleTexts[st].fontSize = 20;
+            }
+
+            _frameWidthSlider = MakeCompactSlider(inspRt, "FrameWidth", 24f, -342f, 736f, "Frame Width", 0.25f, 2.40f, 0.65f, val =>
+            {
+                if (_suppressCallbacks || settingsStore == null) return;
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null) return;
+                f.widthMeters = val;
+                pictureFrameManager?.SyncVisualsFromSettings();
+                settingsStore.NotifyChanged();
+            }, out _frameWidthValText);
+
+            _frameSpillSlider = MakeCompactSlider(inspRt, "FrameSpill", 24f, -428f, 736f, "Ambilight Spill Reflection", 0.0f, 1.0f, 0.55f, val =>
+            {
+                if (_suppressCallbacks || settingsStore == null) return;
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null) return;
+                f.ambilightGlow = val;
+                settingsStore.NotifyChanged();
+            }, out _frameSpillValText);
+
+            // Phone QR view
+            var qrGo = new GameObject("FramesQrView");
+            qrGo.transform.SetParent(rightCard, false);
+            var qrRt = qrGo.AddComponent<RectTransform>();
+            qrRt.anchorMin = Vector2.zero; qrRt.anchorMax = Vector2.one;
+            qrRt.offsetMin = Vector2.zero; qrRt.offsetMax = Vector2.zero;
+            _framesQrView = qrGo;
+
+            RectTransform qrBg = MakeSlicedBox(qrRt, "QrBg", 34f, -46f, 324f, 324f, UiSkinGenerator.CardSprite, Color.white);
+            var qrImgGo = new GameObject("QrCodeRaw");
+            qrImgGo.transform.SetParent(qrBg, false);
+            var qrt = qrImgGo.AddComponent<RectTransform>();
+            qrt.anchorMin = new Vector2(0.5f, 0.5f); qrt.anchorMax = new Vector2(0.5f, 0.5f);
+            qrt.sizeDelta = new Vector2(292f, 292f);
+            _qrRawImage = qrImgGo.AddComponent<RawImage>();
+            _qrRawImage.color = Color.white;
+
+            MakeText(qrRt, "QrTitle", 384f, -52f, 372f, 46f, "Scan with Phone Camera", 26, boldFont, ColTextPrimary, TextAnchor.MiddleLeft);
+            _qrUrlText = MakeText(qrRt, "QrUrl", 384f, -104f, 372f, 44f, "Server is OFF", 24, boldFont, ColAccent, TextAnchor.MiddleLeft);
+            _qrStatusText = MakeText(qrRt, "QrStatus", 384f, -156f, 372f, 48f, "Tap 'Wi-Fi Upload' above to start.", 19, regularFont, ColGreen, TextAnchor.MiddleLeft);
+            MakeText(qrRt, "QrSteps", 384f, -214f, 372f, 160f,
+                "1. Connect phone & Quest 3 to the same Wi-Fi.\n2. Scan this QR code (no app or Google login).\n3. Pick JPG, PNG, WebP or iPhone HEIC photos.\n4. Photos appear automatically on your frames!",
+                19, regularFont, ColTextMuted, TextAnchor.UpperLeft);
+
+            MakeText(qrRt, "QrFolderNote", 34f, -404f, 720f, 92f,
+                "Photos stay locally on your Quest 3 headset (Frames/ folder). You can also drop JPG/PNG files into /sdcard/Pictures/MyGameRoom over USB anytime.",
+                18, regularFont, ColTextMuted, TextAnchor.MiddleLeft);
+
+            _framesQrView.SetActive(false);
+            return card.gameObject;
+        }
+
+        private void SetFramesSubView(bool showQr)
+        {
+            _framesShowQr = showQr;
+            if (_framesInspView != null) _framesInspView.SetActive(!showQr);
+            if (_framesQrView != null) _framesQrView.SetActive(showQr);
+            if (_btnFramesViewInsp != null && _btnFramesViewInsp.targetGraphic != null)
+                _btnFramesViewInsp.targetGraphic.color = !showQr ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
+            if (_btnFramesViewQr != null && _btnFramesViewQr.targetGraphic != null)
+                _btnFramesViewQr.targetGraphic.color = showQr ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
+            if (_txtFramesViewInsp != null) _txtFramesViewInsp.color = !showQr ? Color.white : ColTextMuted;
+            if (_txtFramesViewQr != null) _txtFramesViewQr.color = showQr ? Color.white : ColTextMuted;
+            SyncFramesInspector();
+            xrUiPointer?.RefreshInteractables();
+        }
+
+        private void SyncFramesInspector()
+        {
+            if (!_built || settingsStore == null) return;
+            AppSettings s = settingsStore.Current;
+            s.EnsureLightsInitialized();
+
+            bool prevSuppress = _suppressCallbacks;
+            _suppressCallbacks = true;
+
+            int photoCount = photoLibrary != null ? photoLibrary.Photos.Count : 0;
+            if (_framesStatusText != null)
+                _framesStatusText.text = $"{s.pictureFrames.Count} / {PictureFrameManager.MaxFrames} Frames · {photoCount} Photos";
+
+            bool running = photoServer != null && photoServer.IsRunning;
+            SetToggleVisual(_btnWifiUpload, _txtWifiUpload, _dotWifiUpload,
+                running ? "Wi-Fi Upload: ON" : "Wi-Fi Upload: OFF",
+                running ? ColGreen : ColBtn, running);
+
+            if (_qrUrlText != null) _qrUrlText.text = running ? photoServer.ServerUrl : "Server is OFF";
+            if (_qrStatusText != null) _qrStatusText.text = photoServer != null ? photoServer.LastEventMessage : "Unavailable";
+            if (_qrRawImage != null)
+            {
+                _qrRawImage.texture = running ? photoServer.QrTexture : null;
+                _qrRawImage.color = running && photoServer.QrTexture != null ? Color.white : new Color(0.88f, 0.90f, 0.95f, 0.4f);
+            }
+
+            string selId = pictureFrameManager != null ? pictureFrameManager.SelectedFrameId : string.Empty;
+            for (int i = 0; i < PictureFrameManager.MaxFrames; i++)
+            {
+                if (_frameSelButtons[i] == null) continue;
+                bool active = i < s.pictureFrames.Count;
+                _frameSelButtons[i].gameObject.SetActive(active);
+                if (!active) continue;
+                WallPictureFrame f = s.pictureFrames[i];
+                bool selected = f.id == selId;
+                SetToggleVisual(_frameSelButtons[i], _frameSelTexts[i], _frameSelDots[i], f.label, selected ? ColAccent : ColBtn, f.enabled);
+            }
+
+            if (_framesCountHintText != null)
+            {
+                _framesCountHintText.text = s.pictureFrames.Count == 0
+                    ? "No frames yet — tap '+ Add Frame' to hang one on a wall."
+                    : $"{photoCount} local photo(s) available · Point at a hung frame to select it.";
+            }
+
+            WallPictureFrame sel = pictureFrameManager?.GetSelectedFrame();
+            bool hasSel = sel != null;
+            if (_frameTitleText != null)
+                _frameTitleText.text = hasSel ? sel.label : "No Frame Selected";
+            SetToggleVisual(_btnFrameEnable, _txtFrameEnable, _dotFrameEnable,
+                hasSel && sel.enabled ? "ON" : "OFF",
+                hasSel && sel.enabled ? ColGreen : ColBtn, hasSel && sel.enabled);
+
+            if (_framePhotoNameText != null)
+            {
+                if (!hasSel) _framePhotoNameText.text = "Tap '+ Add Frame' to place a picture frame.";
+                else if (string.IsNullOrEmpty(sel.imageFileName)) _framePhotoNameText.text = "Default Art (upload photos via Phone QR)";
+                else _framePhotoNameText.text = sel.imageFileName;
+            }
+
+            if (_framePreviewImg != null)
+            {
+                Texture2D preview = (hasSel && photoLibrary != null && !string.IsNullOrEmpty(sel.imageFileName))
+                    ? photoLibrary.GetOrLoadTexture(sel.imageFileName, out _)
+                    : null;
+                _framePreviewImg.texture = preview;
+                _framePreviewImg.color = preview != null ? Color.white : new Color(0.28f, 0.30f, 0.42f, 0.55f);
+            }
+
+            for (int st = 0; st < 4; st++)
+            {
+                if (_frameStyleBtns[st] == null || _frameStyleBtns[st].targetGraphic == null) continue;
+                bool activeStyle = hasSel && sel.frameStyle == st;
+                _frameStyleBtns[st].targetGraphic.color = activeStyle ? ColAccent : ColBtn;
+                xrUiPointer?.CacheBaseColor(_frameStyleBtns[st]);
+            }
+
+            if (_frameWidthSlider != null) { _frameWidthSlider.value = hasSel ? sel.widthMeters : 0.65f; _frameWidthSlider.interactable = hasSel; }
+            if (_frameWidthValText != null) _frameWidthValText.text = hasSel ? $"{sel.widthMeters:F2} m" : "—";
+            if (_frameSpillSlider != null) { _frameSpillSlider.value = hasSel ? sel.ambilightGlow : 0.55f; _frameSpillSlider.interactable = hasSel; }
+            if (_frameSpillValText != null) _frameSpillValText.text = hasSel ? $"{Mathf.RoundToInt(sel.ambilightGlow * 100f)}%" : "—";
 
             _suppressCallbacks = prevSuppress;
         }

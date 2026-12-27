@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using CineHDMI.Ambilight;
+using CineHDMI.Frames;
 using CineHDMI.Screen;
 using UnityEngine;
 using UnityEngine.UI;
@@ -24,6 +25,7 @@ namespace CineHDMI.UI
         [SerializeField] private ScreenPlacement screenPlacement;
         [SerializeField] private ScreenBubbleDock bubbleDock;
         [SerializeField] private RoomLightManager roomLightManager;
+        [SerializeField] private PictureFrameManager pictureFrameManager;
 
         private readonly List<Selectable> _interactables = new List<Selectable>(40);
         private readonly Dictionary<Graphic, Color> _baseColors = new Dictionary<Graphic, Color>(40);
@@ -45,7 +47,8 @@ namespace CineHDMI.UI
         public bool IsPointerOverPanel { get; private set; }
         public bool IsPointerOverBubble { get; private set; }
         public bool IsPointerOverLamp { get; private set; }
-        public bool IsUiBlocking => IsPointerOverPanel || IsPointerOverBubble || IsPointerOverLamp;
+        public bool IsPointerOverFrame { get; private set; }
+        public bool IsUiBlocking => IsPointerOverPanel || IsPointerOverBubble || IsPointerOverLamp || IsPointerOverFrame;
         public bool ActiveIsHand => _activeIsHand;
         public bool HandPointerEnabled { get; private set; } = true;
         public OVRHand LeftHand => leftHand;
@@ -61,6 +64,7 @@ namespace CineHDMI.UI
             if (screenPlacement == null) screenPlacement = FindFirstObjectByType<ScreenPlacement>();
             if (bubbleDock == null) bubbleDock = FindFirstObjectByType<ScreenBubbleDock>();
             if (roomLightManager == null) roomLightManager = FindFirstObjectByType<RoomLightManager>();
+            if (pictureFrameManager == null) pictureFrameManager = FindFirstObjectByType<PictureFrameManager>();
             EnsurePointerPoseParent(rightHand);
             EnsurePointerPoseParent(leftHand);
             CreateVisuals();
@@ -185,7 +189,8 @@ namespace CineHDMI.UI
             bool panelOpen = targetCanvas != null && targetCanvas.gameObject.activeInHierarchy && panelRect != null;
             bool wallAim = screenPlacement != null && screenPlacement.IsWallSnapModeActive;
             bool lampAim = roomLightManager != null && roomLightManager.IsInteracting;
-            bool allowHandRay = HandPointerEnabled || panelOpen || wallAim || lampAim;
+            bool frameAim = pictureFrameManager != null && pictureFrameManager.IsPlacingFrame;
+            bool allowHandRay = HandPointerEnabled || panelOpen || wallAim || lampAim || frameAim;
             UpdateActiveRayAndSelect(allowHandRay);
 
             IsPointerOverPanel = false;
@@ -261,21 +266,37 @@ namespace CineHDMI.UI
             }
             IsPointerOverLamp = lampHit;
 
-            bool showBeam = _hasActiveRay && (panelOpen || wallAim || lampAim || bubbleHit || nearDock || lampHit);
+            bool frameHit = false;
+            Vector3 frameHitPoint = Vector3.zero;
+            if (pictureFrameManager != null)
+            {
+                pictureFrameManager.ProcessPointer(
+                    _activeRay,
+                    _hasActiveRay,
+                    _selectDownThisFrame,
+                    IsPointerOverPanel || bubbleHit || wallAim || lampAim || lampHit,
+                    out frameHit,
+                    out frameHitPoint);
+            }
+            IsPointerOverFrame = frameHit;
+
+            bool showBeam = _hasActiveRay && (panelOpen || wallAim || lampAim || frameAim || bubbleHit || nearDock || lampHit || frameHit);
             if (_laser != null)
             {
                 _laser.enabled = showBeam;
                 if (showBeam)
                 {
                     Vector3 beamEnd;
-                    if (lampHit)
+                    if (frameHit)
+                        beamEnd = frameHitPoint;
+                    else if (lampHit)
                         beamEnd = lampHitPoint;
                     else if (bubbleHit)
                         beamEnd = bubbleHitPoint;
                     else if (hasHit)
                         beamEnd = hitPoint;
                     else
-                        beamEnd = _activeRay.GetPoint((wallAim || lampAim) ? 5.0f : 1.5f);
+                        beamEnd = _activeRay.GetPoint((wallAim || lampAim || frameAim) ? 5.0f : 1.5f);
                     _laser.SetPosition(0, _activeRay.origin);
                     _laser.SetPosition(1, beamEnd);
                 }
