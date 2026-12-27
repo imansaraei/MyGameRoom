@@ -426,7 +426,7 @@ namespace CineHDMI.Ambilight
             hitPoint = Vector3.zero;
             _hoveredLampId = null;
 
-            bool cancelPressed = OVRInput.GetDown(OVRInput.Button.Two);
+            bool cancelPressed = OVRInput.GetDown(OVRInput.RawButton.B);
             if (IsInteracting && cancelPressed)
             {
                 CancelInteractionMode();

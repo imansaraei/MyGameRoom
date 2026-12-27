@@ -40,7 +40,7 @@ namespace CineHDMI.Editor
         private const string RoomLightOrbMatPath = "Assets/Materials/RoomLightOrbMat.mat";
         private const string RegularFontPath = "Assets/Fonts/Inter-Regular.ttf";
         private const string BoldFontPath = "Assets/Fonts/Roboto-Bold.ttf";
-        private const string ApkOutputPath = "Builds/MyGameRoom-v2.0.0-p1.apk";
+        private const string ApkOutputPath = "Builds/MyGameRoom-v2.0.0-p1.1.apk";
 
         [MenuItem("MyGameRoom/Setup Project & Build Scene")]
         public static void SetupAndBuildScene()
@@ -112,8 +112,8 @@ namespace CineHDMI.Editor
             PlayerSettings.companyName = "Iman Saraei";
             PlayerSettings.productName = "My Game Room";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.mygameroom.app");
-            PlayerSettings.bundleVersion = "2.0.0";
-            PlayerSettings.Android.bundleVersionCode = 1;
+            PlayerSettings.bundleVersion = "2.0.0-p1.1";
+            PlayerSettings.Android.bundleVersionCode = 2;
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);

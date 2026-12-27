@@ -202,9 +202,9 @@ namespace CineHDMI.Screen
             {
                 targetSrpFov = 0.65f; // Medium peripheral FFR; screen center stays 100% native 1.75x
             }
-            else if (heavyCombo && scale >= 1.50f)
+            else if (ambEnabled && scale >= 1.50f)
             {
-                targetSrpFov = 0.40f; // Low peripheral FFR
+                targetSrpFov = 0.40f; // Low peripheral FFR keeps 120 Hz Ambilight & HDMI silky-smooth
             }
 
             bool changed = false;
@@ -459,7 +459,7 @@ namespace CineHDMI.Screen
             }
 
             // While wall-snap aim mode is active: [B] cancels, [A] (controller) or Pinch/Trigger confirms
-            if (OVRInput.GetDown(OVRInput.Button.Two))
+            if (OVRInput.GetDown(OVRInput.RawButton.B))
             {
                 CancelWallSnapMode();
                 ShowNotice("Wall snap canceled");
@@ -469,7 +469,7 @@ namespace CineHDMI.Screen
             UpdateWallSnapAim();
 
             bool isHand = xrUiPointer != null && xrUiPointer.ActiveIsHand;
-            if (!panelBlocking && Time.unscaledTime >= _wallSnapArmTime && !isHand && OVRInput.GetDown(OVRInput.Button.One))
+            if (!panelBlocking && Time.unscaledTime >= _wallSnapArmTime && !isHand && OVRInput.GetDown(OVRInput.RawButton.A))
             {
                 if (_hasWallHit) ConfirmWallSnap();
                 else ShowNotice("Point at a scanned wall first");

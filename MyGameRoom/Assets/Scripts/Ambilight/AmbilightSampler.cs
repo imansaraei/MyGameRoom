@@ -15,9 +15,10 @@ namespace CineHDMI.Ambilight
     public sealed class AmbilightSampler : MonoBehaviour
     {
         public const int ZoneCount = 10;
-        private const int SampleWidth = 32;
-        private const int SampleHeight = 18;
+        private const int SampleWidth = 16;
+        private const int SampleHeight = 9;
         private const float SampleInterval = 0.04f; // 25 Hz
+        private const float StaleReadbackTimeout = 0.40f;
         private const float SaturationBoost = 1.28f;
 
         [SerializeField] private SettingsStore settingsStore;
@@ -27,6 +28,7 @@ namespace CineHDMI.Ambilight
         private readonly Color[] _targetColors = new Color[ZoneCount];
         private readonly Color[] _pixelGrid = new Color[SampleWidth * SampleHeight];
         private bool _readbackPending;
+        private float _readbackRequestedAt;
         private bool _alive = true;
         private bool _loggedFirstSample;
         private float _nextSampleTime;
@@ -42,17 +44,25 @@ namespace CineHDMI.Ambilight
             return _targetColors[zoneIndex];
         }
 
-        /// <summary>Samples a 3x3 smoothed color at normalized screen coordinates (u,v in [0..1], bottom-left origin).</summary>
+        /// <summary>Samples a smooth bilinear-filtered color at normalized screen coordinates (u,v in [0..1], bottom-left origin).</summary>
         public Color SampleColorAtUV(float u, float v)
         {
             if (!HasSample) return Color.black;
-            int cx = Mathf.RoundToInt(Mathf.Clamp01(u) * (SampleWidth - 1));
-            int cy = Mathf.RoundToInt(Mathf.Clamp01(v) * (SampleHeight - 1));
-            int x0 = Mathf.Max(0, cx - 1);
-            int x1 = Mathf.Min(SampleWidth - 1, cx + 1);
-            int y0 = Mathf.Max(0, cy - 1);
-            int y1 = Mathf.Min(SampleHeight - 1, cy + 1);
-            return AverageGridRegion(x0, x1, y0, y1);
+            float fx = Mathf.Clamp01(u) * (SampleWidth - 1);
+            float fy = Mathf.Clamp01(v) * (SampleHeight - 1);
+            int x0 = Mathf.FloorToInt(fx);
+            int y0 = Mathf.FloorToInt(fy);
+            int x1 = Mathf.Min(SampleWidth - 1, x0 + 1);
+            int y1 = Mathf.Min(SampleHeight - 1, y0 + 1);
+            float tx = fx - x0;
+            float ty = fy - y0;
+
+            Color c00 = _pixelGrid[y0 * SampleWidth + x0];
+            Color c10 = _pixelGrid[y0 * SampleWidth + x1];
+            Color c01 = _pixelGrid[y1 * SampleWidth + x0];
+            Color c11 = _pixelGrid[y1 * SampleWidth + x1];
+            Color avg = Color.Lerp(Color.Lerp(c00, c10, tx), Color.Lerp(c01, c11, tx), ty);
+            return BoostAndFade(avg);
         }
 
         private void Awake()
@@ -62,7 +72,7 @@ namespace CineHDMI.Ambilight
 
             _downsampleRt = new RenderTexture(SampleWidth, SampleHeight, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
             {
-                name = "AmbilightDownsample_32x18",
+                name = "AmbilightDownsample_16x9",
                 filterMode = FilterMode.Bilinear,
                 wrapMode = TextureWrapMode.Clamp,
                 useMipMap = false,
@@ -91,6 +101,11 @@ namespace CineHDMI.Ambilight
                 return;
             }
 
+            if (_readbackPending && Time.unscaledTime - _readbackRequestedAt > StaleReadbackTimeout)
+            {
+                _readbackPending = false;
+            }
+
             if (_readbackPending || Time.unscaledTime < _nextSampleTime || _downsampleRt == null)
             {
                 return;
@@ -105,6 +120,7 @@ namespace CineHDMI.Ambilight
             _nextSampleTime = Time.unscaledTime + SampleInterval;
             Graphics.Blit(src, _downsampleRt);
             _readbackPending = true;
+            _readbackRequestedAt = Time.unscaledTime;
             AsyncGPUReadback.Request(_downsampleRt, 0, TextureFormat.RGBA32, OnReadbackComplete);
         }
 
@@ -143,23 +159,23 @@ namespace CineHDMI.Ambilight
                 }
             }
 
-            // 10 screen border zones matching original 16x9 ratios scaled 2x to 32x18
-            _targetColors[0] = AverageGridRegion(0, 7, 14, 17);    // TL1
-            _targetColors[1] = AverageGridRegion(8, 15, 14, 17);   // TL2
-            _targetColors[2] = AverageGridRegion(16, 23, 14, 17);  // TR1
-            _targetColors[3] = AverageGridRegion(24, 31, 14, 17);  // TR2
-            _targetColors[4] = AverageGridRegion(0, 5, 4, 13);     // L
-            _targetColors[5] = AverageGridRegion(26, 31, 4, 13);   // R
-            _targetColors[6] = AverageGridRegion(0, 7, 0, 3);      // BL1
-            _targetColors[7] = AverageGridRegion(8, 15, 0, 3);     // BL2
-            _targetColors[8] = AverageGridRegion(16, 23, 0, 3);    // BR1
-            _targetColors[9] = AverageGridRegion(24, 31, 0, 3);    // BR2
+            // 10 screen border zones matching CineHDMI v1.0.4 16x9 layout
+            _targetColors[0] = AverageGridRegion(0, 3, 7, 8);    // TL1
+            _targetColors[1] = AverageGridRegion(4, 7, 7, 8);    // TL2
+            _targetColors[2] = AverageGridRegion(8, 11, 7, 8);   // TR1
+            _targetColors[3] = AverageGridRegion(12, 15, 7, 8);  // TR2
+            _targetColors[4] = AverageGridRegion(0, 2, 2, 6);    // L
+            _targetColors[5] = AverageGridRegion(13, 15, 2, 6);  // R
+            _targetColors[6] = AverageGridRegion(0, 3, 0, 1);    // BL1
+            _targetColors[7] = AverageGridRegion(4, 7, 0, 1);    // BL2
+            _targetColors[8] = AverageGridRegion(8, 11, 0, 1);   // BR1
+            _targetColors[9] = AverageGridRegion(12, 15, 0, 1);  // BR2
 
             HasSample = true;
             if (!_loggedFirstSample)
             {
                 _loggedFirstSample = true;
-                Debug.Log($"[AmbilightSampler] First AsyncGPUReadback succeeded (32x18, 10 zones + arbitrary UV, TL1={_targetColors[0]}, TR2={_targetColors[3]})");
+                Debug.Log($"[AmbilightSampler] First AsyncGPUReadback succeeded (16x9, 10 zones + bilinear UV, TL1={_targetColors[0]}, TR2={_targetColors[3]})");
             }
 
             _samplesThisWindow++;
@@ -191,9 +207,11 @@ namespace CineHDMI.Ambilight
             }
 
             if (count == 0) return Color.black;
-            var avg = new Color(r / count, g / count, b / count, 1f);
+            return BoostAndFade(new Color(r / count, g / count, b / count, 1f));
+        }
 
-            // Subtle vividness boost + smooth fade to black on very dark scenes
+        private static Color BoostAndFade(Color avg)
+        {
             Color.RGBToHSV(avg, out float h, out float s, out float v);
             if (v < 0.04f)
             {

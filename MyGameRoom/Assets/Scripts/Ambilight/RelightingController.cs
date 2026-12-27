@@ -13,9 +13,10 @@ namespace CineHDMI.Ambilight
     public sealed class RelightingController : MonoBehaviour
     {
         private static readonly int DepthBiasId = Shader.PropertyToID("_EnvironmentDepthBias");
-        private static readonly int ActiveLightCountId = Shader.PropertyToID("_ActiveLightCount");
         private static readonly int PosRangeArrayId = Shader.PropertyToID("_AmbilightPosRange");
         private static readonly int ColorArrayId = Shader.PropertyToID("_AmbilightColor");
+        private const string KeywordExtra4 = "EXTRA_LIGHTS_4";
+        private const string KeywordExtra14 = "EXTRA_LIGHTS_14";
         private static readonly string[] LightNames =
         {
             "Ambilight_TL1", "Ambilight_TL2", "Ambilight_TR1", "Ambilight_TR2",
@@ -37,6 +38,7 @@ namespace CineHDMI.Ambilight
         private readonly Vector4[] _colorBuf = new Vector4[RoomLightManager.MaxTotalLights];
         private float _lastPositionedWidth = -1f;
         private bool _loggedMeshSpawn;
+        private int _activeLightTier = -1; // 0=10 lights, 1=14 lights, 2=24 lights
 
         public int ActiveScreenLightCount { get; private set; }
         public int ActiveTotalLightCount { get; private set; }
@@ -176,8 +178,8 @@ namespace CineHDMI.Ambilight
             {
                 ActiveScreenLightCount = 0;
                 ActiveTotalLightCount = 0;
+                ApplyLightTierKeyword(0);
                 roomLightManager?.PackCustomLights(_posRangeBuf, _colorBuf, 0, RoomLightManager.MaxTotalLights);
-                if (relightingMaterial != null) relightingMaterial.SetInt(ActiveLightCountId, 0);
                 return;
             }
 
@@ -240,13 +242,45 @@ namespace CineHDMI.Ambilight
                 writeIdx = roomLightManager.PackCustomLights(_posRangeBuf, _colorBuf, writeIdx, RoomLightManager.MaxTotalLights);
             }
             ActiveTotalLightCount = writeIdx;
+            int tierCap = ApplyLightTierKeyword(ActiveTotalLightCount);
+
+            // Zero out any unused trailing slots within the active unrolled shader tier
+            for (int i = writeIdx; i < tierCap; i++)
+            {
+                _posRangeBuf[i] = new Vector4(0f, 0f, 0f, 0.1f);
+                _colorBuf[i] = Vector4.zero;
+            }
 
             if (relightingMaterial != null)
             {
-                relightingMaterial.SetInt(ActiveLightCountId, ActiveTotalLightCount);
                 relightingMaterial.SetVectorArray(PosRangeArrayId, _posRangeBuf);
                 relightingMaterial.SetVectorArray(ColorArrayId, _colorBuf);
             }
+        }
+
+        private int ApplyLightTierKeyword(int totalActiveLights)
+        {
+            int tier = totalActiveLights > 14 ? 2 : (totalActiveLights > 10 ? 1 : 0);
+            if (relightingMaterial != null && tier != _activeLightTier)
+            {
+                _activeLightTier = tier;
+                if (tier == 2)
+                {
+                    relightingMaterial.DisableKeyword(KeywordExtra4);
+                    relightingMaterial.EnableKeyword(KeywordExtra14);
+                }
+                else if (tier == 1)
+                {
+                    relightingMaterial.DisableKeyword(KeywordExtra14);
+                    relightingMaterial.EnableKeyword(KeywordExtra4);
+                }
+                else
+                {
+                    relightingMaterial.DisableKeyword(KeywordExtra4);
+                    relightingMaterial.DisableKeyword(KeywordExtra14);
+                }
+            }
+            return tier == 2 ? 24 : (tier == 1 ? 14 : 10);
         }
 
         private void ApplyEnabledState(bool enabledState)

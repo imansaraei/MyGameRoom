@@ -27,6 +27,7 @@ Shader "CineHDMI/AmbilightRoomRelight"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile _ HARD_OCCLUSION SOFT_OCCLUSION
+            #pragma multi_compile _ EXTRA_LIGHTS_4 EXTRA_LIGHTS_14
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.meta.xr.sdk.core/Shaders/EnvironmentDepth/URP/EnvironmentOcclusionURP.hlsl"
@@ -37,9 +38,16 @@ Shader "CineHDMI/AmbilightRoomRelight"
                 float _EnvironmentDepthBias;
             CBUFFER_END
 
-            // Unified 24-slot light arrays (up to 10 screen edge zones + 14 custom orbs/lamps)
-            // Zero URP light-loop/shadow overhead; early-break skips unused slots.
-            int _ActiveLightCount;
+            // Unified 24-slot light arrays compiled into 3 static unrolled tiers (10 / 14 / 24)
+            // so Adreno GPUs get full register unrolling and zero indirect constant-buffer indexing.
+            #if defined(EXTRA_LIGHTS_14)
+                #define AMBILIGHT_COUNT 24
+            #elif defined(EXTRA_LIGHTS_4)
+                #define AMBILIGHT_COUNT 14
+            #else
+                #define AMBILIGHT_COUNT 10
+            #endif
+
             float4 _AmbilightPosRange[24]; // xyz = world position, w = range
             half4 _AmbilightColor[24];     // rgb = smoothed color * intensity
 
@@ -82,9 +90,9 @@ Shader "CineHDMI/AmbilightRoomRelight"
                 half3 N = normalize(input.normalWS);
                 half3 lightSum = half3(0.0h, 0.0h, 0.0h);
 
-                for (int i = 0; i < 24; i++)
+                UNITY_UNROLL
+                for (int i = 0; i < AMBILIGHT_COUNT; i++)
                 {
-                    if (i >= _ActiveLightCount) break;
                     float4 pr = _AmbilightPosRange[i];
                     float invRange = rcp(max(pr.w, 0.1));
                     float3 toLight = pr.xyz - posWS;

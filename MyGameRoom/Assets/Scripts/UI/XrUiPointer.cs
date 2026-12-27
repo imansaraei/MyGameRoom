@@ -34,6 +34,8 @@ namespace CineHDMI.UI
         private Slider _draggingSlider;
         private bool _lastRightPinch;
         private bool _lastLeftPinch;
+        private bool _lastRightTrigger;
+        private bool _lastLeftTrigger;
         private bool _selectDownThisFrame;
         private bool _selectHeldThisFrame;
         private bool _activeIsHand;
@@ -301,10 +303,21 @@ namespace CineHDMI.UI
             _selectHeldThisFrame = false;
 
             OVRInput.Controller active = OVRInput.GetActiveController();
-            bool rCtrl = (active & OVRInput.Controller.RTouch) != 0 || (active == OVRInput.Controller.Touch);
-            bool lCtrl = (active & OVRInput.Controller.LTouch) != 0;
+            bool rCtrl = (active & OVRInput.Controller.RTouch) != 0 ||
+                         active == OVRInput.Controller.Touch ||
+                         OVRInput.GetActiveControllerForHand(OVRInput.Handedness.RightHanded) == OVRInput.Controller.RTouch;
+            bool lCtrl = (active & OVRInput.Controller.LTouch) != 0 ||
+                         OVRInput.GetActiveControllerForHand(OVRInput.Handedness.LeftHanded) == OVRInput.Controller.LTouch;
             bool rCtrlInHand = OVRInput.GetControllerIsInHandState(OVRInput.Hand.HandRight) != OVRInput.ControllerInHandState.ControllerNotInHand;
             bool lCtrlInHand = OVRInput.GetControllerIsInHandState(OVRInput.Hand.HandLeft) != OVRInput.ControllerInHandState.ControllerNotInHand;
+
+            // Use RawButton + RawAxis1D so triggers work identically whether 1 or 2 controllers are active
+            bool rTrigNow = OVRInput.Get(OVRInput.RawButton.RIndexTrigger) || OVRInput.Get(OVRInput.RawAxis1D.RIndexTrigger) > 0.65f;
+            bool lTrigNow = OVRInput.Get(OVRInput.RawButton.LIndexTrigger) || OVRInput.Get(OVRInput.RawAxis1D.LIndexTrigger) > 0.65f;
+            bool rTrigDown = OVRInput.GetDown(OVRInput.RawButton.RIndexTrigger) || (rTrigNow && !_lastRightTrigger);
+            bool lTrigDown = OVRInput.GetDown(OVRInput.RawButton.LIndexTrigger) || (lTrigNow && !_lastLeftTrigger);
+            _lastRightTrigger = rTrigNow;
+            _lastLeftTrigger = lTrigNow;
 
             bool rPinchNow = rightHand != null && rightHand.IsTracked && !rightHand.IsSystemGestureInProgress &&
                              rightHand.GetFingerIsPinching(OVRHand.HandFinger.Index);
@@ -320,15 +333,15 @@ namespace CineHDMI.UI
             {
                 _activeRay = new Ray(rightControllerAnchor.position, rightControllerAnchor.forward);
                 _hasActiveRay = true;
-                _selectDownThisFrame = OVRInput.GetDown(OVRInput.Button.SecondaryIndexTrigger);
-                _selectHeldThisFrame = OVRInput.Get(OVRInput.Button.SecondaryIndexTrigger);
+                _selectDownThisFrame = rTrigDown;
+                _selectHeldThisFrame = rTrigNow;
             }
             else if (lCtrl && lCtrlInHand && leftControllerAnchor != null)
             {
                 _activeRay = new Ray(leftControllerAnchor.position, leftControllerAnchor.forward);
                 _hasActiveRay = true;
-                _selectDownThisFrame = OVRInput.GetDown(OVRInput.Button.PrimaryIndexTrigger);
-                _selectHeldThisFrame = OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger);
+                _selectDownThisFrame = lTrigDown;
+                _selectHeldThisFrame = lTrigNow;
             }
             else if (allowHandRay && rightHand != null && rightHand.IsTracked && rightHand.IsPointerPoseValid && rightHand.PointerPose != null)
             {
