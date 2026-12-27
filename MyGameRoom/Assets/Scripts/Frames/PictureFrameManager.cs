@@ -64,6 +64,7 @@ namespace CineHDMI.Frames
 
         private readonly Dictionary<string, FrameRuntime> _runtimes = new Dictionary<string, FrameRuntime>();
         private readonly List<string> _staleIds = new List<string>(16);
+        private readonly List<string> _slidePlaylistBuf = new List<string>(32);
 
         private Mesh _quadMesh;
         private Mesh _cubeMesh;
@@ -208,7 +209,18 @@ namespace CineHDMI.Frames
         /// </summary>
         public static void ComputeFrameGeometryAndCrop(WallPictureFrame frame, out float displayAspect, out Vector4 cropST)
         {
-            float photoAspect = frame != null ? Mathf.Clamp(frame.aspectRatio, 0.35f, 3.0f) : 1.333f;
+            float fallbackPhotoAspect = frame != null ? frame.aspectRatio : 1.333f;
+            ComputeFrameGeometryAndCrop(frame, fallbackPhotoAspect, out displayAspect, out cropST);
+        }
+
+        /// <summary>
+        /// Keeps the frame's physical displayAspect locked to frame.aspectRatio (or aspectMode preset)
+        /// while cover-fitting the incoming photo's actual aspect ratio without stretching.
+        /// </summary>
+        public static void ComputeFrameGeometryAndCrop(WallPictureFrame frame, float photoAspectOverride, out float displayAspect, out Vector4 cropST)
+        {
+            float frameAspect = frame != null ? Mathf.Clamp(frame.aspectRatio, 0.35f, 3.0f) : 1.333f;
+            float photoAspect = Mathf.Clamp(photoAspectOverride, 0.35f, 3.0f);
             int mode = frame != null ? frame.aspectMode : 0;
             switch (mode)
             {
@@ -217,7 +229,7 @@ namespace CineHDMI.Frames
                 case 3: displayAspect = 16f / 9f; break;     // 16:9
                 case 4: displayAspect = 3f / 4f; break;      // 3:4
                 case 5: displayAspect = 9f / 16f; break;     // 9:16
-                default: displayAspect = photoAspect; break; // Auto
+                default: displayAspect = frameAspect; break; // Auto (locked to frame aspect during slideshow)
             }
 
             float baseScaleX, baseScaleY;
@@ -330,6 +342,30 @@ namespace CineHDMI.Frames
             WallPictureFrame frame = GetSelectedFrame();
             if (frame == null || photoLibrary == null || photoLibrary.Photos.Count == 0) return;
 
+            if (frame.slideshowEnabled)
+            {
+                BuildActiveSlideshowPlaylist(frame, _slidePlaylistBuf);
+                if (_slidePlaylistBuf.Count > 1)
+                {
+                    int pidx = -1;
+                    for (int i = 0; i < _slidePlaylistBuf.Count; i++)
+                    {
+                        if (string.Equals(_slidePlaylistBuf[i], frame.imageFileName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            pidx = i;
+                            break;
+                        }
+                    }
+                    int pnext = (pidx + delta + _slidePlaylistBuf.Count) % _slidePlaylistBuf.Count;
+                    frame.imageFileName = _slidePlaylistBuf[pnext];
+                    ResetSlideshowTimer(frame.id);
+                    settingsStore?.NotifyChanged(immediateSave: true);
+                    SyncVisualsFromSettings();
+                    OnSelectionChanged?.Invoke(frame.id);
+                    return;
+                }
+            }
+
             var photos = photoLibrary.Photos;
             int idx = -1;
             for (int i = 0; i < photos.Count; i++)
@@ -343,12 +379,150 @@ namespace CineHDMI.Frames
 
             int next = (idx + delta + photos.Count) % photos.Count;
             frame.imageFileName = photos[next].fileName;
-            photoLibrary.GetOrLoadTexture(frame.imageFileName, out float aspect);
-            frame.aspectRatio = Mathf.Clamp(aspect, 0.4f, 2.8f);
+            if (!frame.slideshowEnabled)
+            {
+                photoLibrary.GetOrLoadTexture(frame.imageFileName, out float aspect);
+                frame.aspectRatio = Mathf.Clamp(aspect, 0.4f, 2.8f);
+            }
             ResetSlideshowTimer(frame.id);
             settingsStore?.NotifyChanged(immediateSave: true);
             SyncVisualsFromSettings();
             OnSelectionChanged?.Invoke(frame.id);
+        }
+
+        public void BuildActiveSlideshowPlaylist(WallPictureFrame frame, List<string> outList)
+        {
+            outList.Clear();
+            if (frame == null || photoLibrary == null || photoLibrary.Photos.Count == 0) return;
+
+            var photos = photoLibrary.Photos;
+            if (!frame.slideshowUseCustomPhotos)
+            {
+                for (int i = 0; i < photos.Count; i++)
+                {
+                    if (!string.IsNullOrEmpty(photos[i].fileName))
+                        outList.Add(photos[i].fileName);
+                }
+                return;
+            }
+
+            if (frame.slideshowPhotos == null || frame.slideshowPhotos.Count == 0) return;
+            for (int i = 0; i < frame.slideshowPhotos.Count; i++)
+            {
+                string pick = frame.slideshowPhotos[i];
+                if (string.IsNullOrEmpty(pick)) continue;
+
+                bool exists = false;
+                for (int j = 0; j < photos.Count; j++)
+                {
+                    if (string.Equals(photos[j].fileName, pick, StringComparison.OrdinalIgnoreCase))
+                    {
+                        exists = true;
+                        pick = photos[j].fileName;
+                        break;
+                    }
+                }
+                if (!exists) continue;
+
+                bool dup = false;
+                for (int k = 0; k < outList.Count; k++)
+                {
+                    if (string.Equals(outList[k], pick, StringComparison.OrdinalIgnoreCase)) { dup = true; break; }
+                }
+                if (!dup) outList.Add(pick);
+            }
+        }
+
+        public bool IsPhotoInSlideshow(WallPictureFrame frame, string fileName)
+        {
+            if (frame == null || string.IsNullOrEmpty(fileName)) return false;
+            if (!frame.slideshowUseCustomPhotos) return true;
+            if (frame.slideshowPhotos == null) return false;
+            for (int i = 0; i < frame.slideshowPhotos.Count; i++)
+            {
+                if (string.Equals(frame.slideshowPhotos[i], fileName, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        public void TogglePhotoInSlideshow(string frameId, string fileName)
+        {
+            WallPictureFrame frame = FindFrame(frameId);
+            if (frame == null || photoLibrary == null || string.IsNullOrEmpty(fileName)) return;
+            if (frame.slideshowPhotos == null) frame.slideshowPhotos = new List<string>();
+
+            if (!frame.slideshowUseCustomPhotos)
+            {
+                frame.slideshowPhotos.Clear();
+                var photos = photoLibrary.Photos;
+                for (int i = 0; i < photos.Count; i++)
+                {
+                    string name = photos[i].fileName;
+                    if (!string.IsNullOrEmpty(name) && !string.Equals(name, fileName, StringComparison.OrdinalIgnoreCase))
+                        frame.slideshowPhotos.Add(name);
+                }
+                frame.slideshowUseCustomPhotos = true;
+            }
+            else
+            {
+                int removed = frame.slideshowPhotos.RemoveAll(p => string.Equals(p, fileName, StringComparison.OrdinalIgnoreCase));
+                if (removed == 0)
+                    frame.slideshowPhotos.Add(fileName);
+            }
+
+            OnSlideshowConfigChanged(frame.id);
+            settingsStore?.NotifyChanged(immediateSave: true);
+        }
+
+        public void SetSlideshowUseAll(string frameId)
+        {
+            WallPictureFrame frame = FindFrame(frameId);
+            if (frame == null) return;
+            frame.slideshowUseCustomPhotos = false;
+            if (frame.slideshowPhotos != null) frame.slideshowPhotos.Clear();
+            OnSlideshowConfigChanged(frame.id);
+            settingsStore?.NotifyChanged(immediateSave: true);
+        }
+
+        public void ClearSlideshowSelection(string frameId)
+        {
+            WallPictureFrame frame = FindFrame(frameId);
+            if (frame == null) return;
+            frame.slideshowUseCustomPhotos = true;
+            if (frame.slideshowPhotos == null) frame.slideshowPhotos = new List<string>();
+            else frame.slideshowPhotos.Clear();
+            OnSlideshowConfigChanged(frame.id);
+            settingsStore?.NotifyChanged(immediateSave: true);
+        }
+
+        public void OnSlideshowConfigChanged(string frameId)
+        {
+            if (string.IsNullOrEmpty(frameId)) return;
+            WallPictureFrame frame = FindFrame(frameId);
+            if (frame != null && frame.slideshowEnabled && _runtimes.TryGetValue(frameId, out FrameRuntime rt))
+            {
+                BuildActiveSlideshowPlaylist(frame, _slidePlaylistBuf);
+                if (_slidePlaylistBuf.Count >= 1)
+                {
+                    bool inList = false;
+                    for (int i = 0; i < _slidePlaylistBuf.Count; i++)
+                    {
+                        if (string.Equals(_slidePlaylistBuf[i], frame.imageFileName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            inList = true;
+                            break;
+                        }
+                    }
+                    if (!inList)
+                    {
+                        frame.imageFileName = _slidePlaylistBuf[0];
+                        ApplyFrameVisuals(rt, frame);
+                        OnSelectionChanged?.Invoke(frame.id);
+                    }
+                }
+            }
+            ResetSlideshowTimer(frameId);
         }
 
         public void ResetSlideshowTimer(string id)
@@ -361,21 +535,20 @@ namespace CineHDMI.Frames
                 : 0f;
         }
 
-        private void AdvanceFrameSlide(FrameRuntime rt, WallPictureFrame frame)
+        private void AdvanceFrameSlide(FrameRuntime rt, WallPictureFrame frame, List<string> playlist)
         {
-            if (photoLibrary == null || photoLibrary.Photos.Count < 2) return;
-            var photos = photoLibrary.Photos;
+            if (playlist == null || playlist.Count < 2) return;
             int idx = -1;
-            for (int i = 0; i < photos.Count; i++)
+            for (int i = 0; i < playlist.Count; i++)
             {
-                if (string.Equals(photos[i].fileName, frame.imageFileName, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(playlist[i], frame.imageFileName, StringComparison.OrdinalIgnoreCase))
                 {
                     idx = i;
                     break;
                 }
             }
-            int next = (idx + 1) % photos.Count;
-            frame.imageFileName = photos[next].fileName;
+            int next = (idx + 1) % playlist.Count;
+            frame.imageFileName = playlist[next];
             ApplyFrameVisuals(rt, frame);
             if (_panelOpen && frame.id == _selectedFrameId)
                 OnSelectionChanged?.Invoke(frame.id);
@@ -490,27 +663,30 @@ namespace CineHDMI.Frames
             if (rt == null || rt.root == null) return;
             rt.lastStyle = frame.frameStyle;
             rt.root.gameObject.SetActive(frame.enabled);
-            rt.root.position = frame.Position;
 
             // Front faces -Z (into room) matching CinemaScreen convention
             Vector3 flatNormal = Vector3.ProjectOnPlane(frame.WallNormal, Vector3.up);
             if (flatNormal.sqrMagnitude < 0.001f) flatNormal = frame.WallNormal;
-            rt.root.rotation = Quaternion.LookRotation(-flatNormal.normalized, Vector3.up);
+            Vector3 wallN = flatNormal.normalized;
+            rt.root.position = frame.Position + wallN * frame.wallOffsetMeters;
+            rt.root.rotation = Quaternion.LookRotation(-wallN, Vector3.up);
 
             Texture2D photoTex = _placeholderArtTex;
-            float aspect = frame.aspectRatio;
+            float photoAspect = frame.aspectRatio;
             if (!string.IsNullOrEmpty(frame.imageFileName) && photoLibrary != null)
             {
                 Texture2D loaded = photoLibrary.GetOrLoadTexture(frame.imageFileName, out float loadedAspect);
                 if (loaded != null)
                 {
                     photoTex = loaded;
-                    aspect = Mathf.Clamp(loadedAspect, 0.4f, 2.8f);
-                    frame.aspectRatio = aspect;
+                    photoAspect = Mathf.Clamp(loadedAspect, 0.4f, 2.8f);
+                    // Keep the frame's physical aspect ratio locked during slideshows
+                    if (!frame.slideshowEnabled)
+                        frame.aspectRatio = photoAspect;
                 }
             }
 
-            ComputeFrameGeometryAndCrop(frame, out float displayAspect, out Vector4 cropST);
+            ComputeFrameGeometryAndCrop(frame, photoAspect, out float displayAspect, out Vector4 cropST);
             float w = frame.widthMeters;
             float h = w / Mathf.Max(0.35f, displayAspect);
             bool borderless = frame.frameStyle == 0;
@@ -645,7 +821,6 @@ namespace CineHDMI.Frames
                 glassSlabMaterial.SetFloat(DepthBiasId, settingsStore.Current.depthBias);
 
             float now = Time.unscaledTime;
-            bool canSlideshow = photoLibrary != null && photoLibrary.Photos.Count > 1;
             List<WallPictureFrame> list = settingsStore.Current.pictureFrames;
             for (int i = 0; i < list.Count; i++)
             {
@@ -653,15 +828,23 @@ namespace CineHDMI.Frames
                 if (frame == null || !frame.enabled) continue;
                 if (!_runtimes.TryGetValue(frame.id, out FrameRuntime rt)) continue;
 
-                if (frame.slideshowEnabled && canSlideshow)
+                if (frame.slideshowEnabled)
                 {
-                    float interval = Mathf.Max(3f, frame.slideshowIntervalSeconds);
-                    if (rt.nextSlideTime <= 0f)
-                        rt.nextSlideTime = now + interval;
-                    else if (now >= rt.nextSlideTime)
+                    BuildActiveSlideshowPlaylist(frame, _slidePlaylistBuf);
+                    if (_slidePlaylistBuf.Count > 1)
                     {
-                        rt.nextSlideTime = now + interval;
-                        AdvanceFrameSlide(rt, frame);
+                        float interval = Mathf.Max(3f, frame.slideshowIntervalSeconds);
+                        if (rt.nextSlideTime <= 0f)
+                            rt.nextSlideTime = now + interval;
+                        else if (now >= rt.nextSlideTime)
+                        {
+                            rt.nextSlideTime = now + interval;
+                            AdvanceFrameSlide(rt, frame, _slidePlaylistBuf);
+                        }
+                    }
+                    else
+                    {
+                        rt.nextSlideTime = 0f;
                     }
                 }
                 else
@@ -771,7 +954,7 @@ namespace CineHDMI.Frames
                 if (frame == null || !frame.enabled) continue;
                 if (!_runtimes.TryGetValue(frame.id, out FrameRuntime rt) || rt.root == null) continue;
 
-                var plane = new Plane(frame.WallNormal, frame.Position);
+                var plane = new Plane(frame.WallNormal, rt.root.position);
                 if (!plane.Raycast(ray, out float enter) || enter <= 0.05f || enter > 10f || enter >= bestT) continue;
                 Vector3 wp = ray.GetPoint(enter);
                 Vector3 lp = rt.root.InverseTransformPoint(wp);

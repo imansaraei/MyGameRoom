@@ -108,9 +108,12 @@ namespace CineHDMI.Core
         public float normY;
         public float normZ = -1f;
         public float ambilightGlow = 0.55f;
+        public float wallOffsetMeters = 0.0f;
         public bool enabled = true;
         public bool slideshowEnabled = false;
         public float slideshowIntervalSeconds = 15f;
+        public bool slideshowUseCustomPhotos = false;
+        public List<string> slideshowPhotos = new List<string>();
 
         public Vector3 Position
         {
@@ -143,8 +146,10 @@ namespace CineHDMI.Core
             widthMeters = Mathf.Clamp(widthMeters, 0.25f, 2.40f);
             aspectRatio = Mathf.Clamp(aspectRatio, 0.40f, 2.80f);
             ambilightGlow = Mathf.Clamp01(ambilightGlow);
+            wallOffsetMeters = Mathf.Clamp(wallOffsetMeters, -0.05f, 0.30f);
             if (slideshowIntervalSeconds < 3f) slideshowIntervalSeconds = 15f;
             slideshowIntervalSeconds = Mathf.Clamp(slideshowIntervalSeconds, 3f, 600f);
+            if (slideshowPhotos == null) slideshowPhotos = new List<string>();
         }
     }
 

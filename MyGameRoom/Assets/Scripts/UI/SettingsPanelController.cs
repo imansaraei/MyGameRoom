@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using CineHDMI.Ambilight;
 using CineHDMI.Core;
 using CineHDMI.Frames;
@@ -199,14 +200,17 @@ namespace CineHDMI.UI
         private Image _dotWifiUpload;
         private Button _btnFramesViewInsp;
         private Text _txtFramesViewInsp;
+        private Button _btnFramesViewSlide;
+        private Text _txtFramesViewSlide;
         private Button _btnFramesViewCrop;
         private Text _txtFramesViewCrop;
         private Button _btnFramesViewQr;
         private Text _txtFramesViewQr;
         private GameObject _framesInspView;
+        private GameObject _framesSlideView;
         private GameObject _framesCropView;
         private GameObject _framesQrView;
-        private int _framesSubView; // 0=Frame, 1=Crop, 2=Phone QR
+        private int _framesSubView; // 0=Frame, 1=Slideshow, 2=Crop/FX, 3=Phone QR
         private readonly Button[] _frameSelButtons = new Button[PictureFrameManager.MaxFrames];
         private readonly Text[] _frameSelTexts = new Text[PictureFrameManager.MaxFrames];
         private readonly Image[] _frameSelDots = new Image[PictureFrameManager.MaxFrames];
@@ -222,7 +226,28 @@ namespace CineHDMI.UI
         private Image _dotFrameSlideshow;
         private Button _btnFrameSlideInterval;
         private Text _txtFrameSlideInterval;
+        private Button _btnFramePickSlides;
+        private Text _txtFramePickSlides;
         private static readonly float[] SlideshowIntervals = { 5f, 15f, 30f, 60f, 300f };
+        private const int SlideGridPageSize = 8;
+        private int _slideGridPage;
+        private readonly List<string> _uiPlaylistBuf = new List<string>(32);
+        private Text _slideViewTitleText;
+        private Text _slideSelectionInfoText;
+        private Button _btnSlideViewToggle;
+        private Text _txtSlideViewToggle;
+        private Image _dotSlideViewToggle;
+        private Button _btnSlideViewInterval;
+        private Text _txtSlideViewInterval;
+        private Button _btnSlidePrevPage;
+        private Button _btnSlideNextPage;
+        private Text _slidePageText;
+        private readonly Button[] _slideTileBtns = new Button[SlideGridPageSize];
+        private readonly RawImage[] _slideTileThumbs = new RawImage[SlideGridPageSize];
+        private readonly Image[] _slideTileBadges = new Image[SlideGridPageSize];
+        private readonly Text[] _slideTileBadgeTexts = new Text[SlideGridPageSize];
+        private readonly Text[] _slideTileNames = new Text[SlideGridPageSize];
+        private readonly string[] _slideTileFileNames = new string[SlideGridPageSize];
         private readonly Button[] _frameStyleBtns = new Button[5];
         private readonly Text[] _frameStyleTexts = new Text[5];
         private readonly Button[] _cropAspectBtns = new Button[6];
@@ -231,6 +256,8 @@ namespace CineHDMI.UI
         private readonly Text[] _filterTexts = new Text[8];
         private Slider _frameWidthSlider;
         private Text _frameWidthValText;
+        private Slider _frameWallOffsetSlider;
+        private Text _frameWallOffsetValText;
         private Slider _frameSpillSlider;
         private Text _frameSpillValText;
         private Slider _cropZoomSlider;
@@ -609,7 +636,7 @@ namespace CineHDMI.UI
                 screenPlacement?.RecenterInFrontOfUser(savePose: true);
             }, out _);
 
-            MakeText(footCard, "RoadmapText", 640f, -14f, 730f, 72f, "My Game Room v2.0.1", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
+            MakeText(footCard, "RoadmapText", 640f, -14f, 730f, 72f, "My Game Room v2.0.2", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
 
             // 5. Sleek VisionOS-style bottom grab handle pill to drag & reposition the Settings Panel
             RectTransform handleRt = MakeSlicedBox(panelRect, "PanelMoveHandle", 530f, -1160f, 420f, 26f, UiSkinGenerator.CapsuleSprite, new Color(0.96f, 0.97f, 1.0f, 0.62f));
@@ -1278,18 +1305,20 @@ namespace CineHDMI.UI
         private GameObject BuildFramesTab()
         {
             RectTransform card = MakeSlicedBox(panelRect, "FramesTabCard", 40f, -252f, 1400f, 724f, UiSkinGenerator.CardSprite, ColCard);
-            MakeText(card, "FramesTitle", 36f, -20f, 500f, 44f, "WALL PICTURE FRAMES", 24, boldFont, ColAccent, TextAnchor.MiddleLeft);
+            MakeText(card, "FramesTitle", 36f, -20f, 330f, 44f, "WALL PICTURE FRAMES", 22, boldFont, ColAccent, TextAnchor.MiddleLeft);
 
-            // Sub-view switcher: Frame | Crop | Phone QR
-            RectTransform subBar = MakeSlicedBox(card, "FramesSubBar", 460f, -18f, 516f, 48f, UiSkinGenerator.CapsuleSprite, ColTabBar);
-            _btnFramesViewInsp = MakePillButton(subBar, "FramesSubInsp", 4f, -4f, 166f, 40f, "Frame", ColAccent, () => SetFramesSubView(0), out _txtFramesViewInsp);
-            _btnFramesViewCrop = MakePillButton(subBar, "FramesSubCrop", 174f, -4f, 166f, 40f, "Crop / FX", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(1), out _txtFramesViewCrop);
-            _btnFramesViewQr = MakePillButton(subBar, "FramesSubQr", 344f, -4f, 166f, 40f, "Phone QR", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(2), out _txtFramesViewQr);
-            _txtFramesViewInsp.fontSize = 19;
-            _txtFramesViewCrop.fontSize = 19;
-            _txtFramesViewQr.fontSize = 19;
+            // Sub-view switcher: Frame | Slideshow | Crop / FX | Phone QR
+            RectTransform subBar = MakeSlicedBox(card, "FramesSubBar", 384f, -18f, 612f, 48f, UiSkinGenerator.CapsuleSprite, ColTabBar);
+            _btnFramesViewInsp = MakePillButton(subBar, "FramesSubInsp", 4f, -4f, 148f, 40f, "Frame", ColAccent, () => SetFramesSubView(0), out _txtFramesViewInsp);
+            _btnFramesViewSlide = MakePillButton(subBar, "FramesSubSlide", 156f, -4f, 148f, 40f, "Slideshow", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(1), out _txtFramesViewSlide);
+            _btnFramesViewCrop = MakePillButton(subBar, "FramesSubCrop", 308f, -4f, 148f, 40f, "Crop / FX", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(2), out _txtFramesViewCrop);
+            _btnFramesViewQr = MakePillButton(subBar, "FramesSubQr", 460f, -4f, 148f, 40f, "Phone QR", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(3), out _txtFramesViewQr);
+            _txtFramesViewInsp.fontSize = 18;
+            _txtFramesViewSlide.fontSize = 18;
+            _txtFramesViewCrop.fontSize = 18;
+            _txtFramesViewQr.fontSize = 18;
 
-            _framesStatusText = MakeText(card, "FramesStatus", 990f, -20f, 374f, 44f, "0 / 12 Frames · 0 Photos", 20, boldFont, ColTextMuted, TextAnchor.MiddleRight);
+            _framesStatusText = MakeText(card, "FramesStatus", 1012f, -20f, 352f, 44f, "0 / 12 Frames · 0 Photos", 19, boldFont, ColTextMuted, TextAnchor.MiddleRight);
 
             // Top action bar
             MakePillButton(card, "AddFrameBtn", 36f, -80f, 230f, 62f, "+ Add Frame", ColAccent, () =>
@@ -1304,7 +1333,7 @@ namespace CineHDMI.UI
             {
                 if (photoServer == null) return;
                 photoServer.ToggleServer();
-                if (photoServer.IsRunning) SetFramesSubView(2);
+                if (photoServer.IsRunning) SetFramesSubView(3);
                 SyncFramesInspector();
             }, out _txtWifiUpload, out _dotWifiUpload);
 
@@ -1330,9 +1359,10 @@ namespace CineHDMI.UI
                 _frameSelButtons[i] = MakeDotToggleButton(listCard, $"SelFrame_{i}", bx, by, 236f, 54f, $"Frame {i + 1}", ColBtn, () =>
                 {
                     if (settingsStore == null || slot >= settingsStore.Current.pictureFrames.Count) return;
+                    _slideGridPage = 0;
                     pictureFrameManager?.SelectFrame(settingsStore.Current.pictureFrames[slot].id);
-                    SetFramesSubView(0);
-                    SyncFramesInspector();
+                    if (_framesSubView == 3) SetFramesSubView(0);
+                    else SyncFramesInspector();
                 }, out _frameSelTexts[i], out _frameSelDots[i]);
                 _frameSelTexts[i].fontSize = 19;
                 _frameSelButtons[i].gameObject.SetActive(false);
@@ -1391,7 +1421,7 @@ namespace CineHDMI.UI
                 if (f == null || settingsStore == null) return;
                 f.slideshowEnabled = !f.slideshowEnabled;
                 settingsStore.NotifyChanged(immediateSave: true);
-                pictureFrameManager?.ResetSlideshowTimer(f.id);
+                pictureFrameManager?.OnSlideshowConfigChanged(f.id);
                 SyncFramesInspector();
             }, out _txtFrameSlideshow, out _dotFrameSlideshow);
             _txtFrameSlideshow.fontSize = 18;
@@ -1414,14 +1444,19 @@ namespace CineHDMI.UI
             }, out _txtFrameSlideInterval);
             _txtFrameSlideInterval.fontSize = 18;
 
-            _framePhotoNameText = MakeText(inspRt, "PhotoNameTxt", 236f, -152f, 342f, 54f, "Default Art (upload via Phone QR)", 18, regularFont, ColTextMuted, TextAnchor.MiddleLeft);
-            MakePillButton(inspRt, "PhotoOpenQrBtn", 588f, -152f, 172f, 54f, "Phone QR", ColAccent, () =>
+            _framePhotoNameText = MakeText(inspRt, "PhotoNameTxt", 236f, -152f, 232f, 54f, "Default Art (upload via Phone QR)", 17, regularFont, ColTextMuted, TextAnchor.MiddleLeft);
+            _btnFramePickSlides = MakePillButton(inspRt, "FramePickSlidesBtn", 476f, -152f, 148f, 54f, "Pick (All)", ColBtn, () =>
+            {
+                SetFramesSubView(1);
+            }, out _txtFramePickSlides);
+            _txtFramePickSlides.fontSize = 18;
+            MakePillButton(inspRt, "PhotoOpenQrBtn", 632f, -152f, 128f, 54f, "Phone QR", ColAccent, () =>
             {
                 if (photoServer != null && !photoServer.IsRunning) photoServer.StartServer();
-                SetFramesSubView(2);
+                SetFramesSubView(3);
                 SyncFramesInspector();
             }, out Text openQrTxt);
-            openQrTxt.fontSize = 19;
+            openQrTxt.fontSize = 18;
 
             // Style row: Borderless | Glass | Black | Oak | Gallery
             MakeText(inspRt, "StyleLbl", 24f, -244f, 240f, 28f, "FRAME STYLE", 18, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
@@ -1441,7 +1476,7 @@ namespace CineHDMI.UI
                 _frameStyleTexts[st].fontSize = 18;
             }
 
-            _frameWidthSlider = MakeCompactSlider(inspRt, "FrameWidth", 24f, -342f, 736f, "Frame Width", 0.25f, 2.40f, 0.65f, val =>
+            _frameWidthSlider = MakeCompactSlider(inspRt, "FrameWidth", 24f, -342f, 356f, "Frame Width", 0.25f, 2.40f, 0.65f, val =>
             {
                 if (_suppressCallbacks || settingsStore == null) return;
                 WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
@@ -1451,6 +1486,16 @@ namespace CineHDMI.UI
                 settingsStore.NotifyChanged();
             }, out _frameWidthValText);
 
+            _frameWallOffsetSlider = MakeCompactSlider(inspRt, "FrameWallOffset", 404f, -342f, 356f, "Wall Distance", -0.05f, 0.30f, 0.0f, val =>
+            {
+                if (_suppressCallbacks || settingsStore == null) return;
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null) return;
+                f.wallOffsetMeters = val;
+                pictureFrameManager?.SyncVisualsFromSettings();
+                settingsStore.NotifyChanged();
+            }, out _frameWallOffsetValText);
+
             _frameSpillSlider = MakeCompactSlider(inspRt, "FrameSpill", 24f, -428f, 736f, "Ambilight Spill Reflection", 0.0f, 1.0f, 0.55f, val =>
             {
                 if (_suppressCallbacks || settingsStore == null) return;
@@ -1459,6 +1504,129 @@ namespace CineHDMI.UI
                 f.ambilightGlow = val;
                 settingsStore.NotifyChanged();
             }, out _frameSpillValText);
+
+            // Slideshow photo picker view (visual 2x4 thumbnail grid per frame)
+            var slideGo = new GameObject("FramesSlideshowView");
+            slideGo.transform.SetParent(rightCard, false);
+            var slideRt = slideGo.AddComponent<RectTransform>();
+            slideRt.anchorMin = Vector2.zero; slideRt.anchorMax = Vector2.one;
+            slideRt.offsetMin = Vector2.zero; slideRt.offsetMax = Vector2.zero;
+            _framesSlideView = slideGo;
+
+            _slideViewTitleText = MakeText(slideRt, "SlideViewTitle", 24f, -14f, 290f, 50f, "Slideshow Photos", 22, boldFont, ColTextPrimary, TextAnchor.MiddleLeft);
+            _btnSlideViewToggle = MakeDotToggleButton(slideRt, "SlideViewToggleBtn", 322f, -14f, 166f, 50f, "Slide: OFF", ColBtn, () =>
+            {
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null || settingsStore == null) return;
+                f.slideshowEnabled = !f.slideshowEnabled;
+                settingsStore.NotifyChanged(immediateSave: true);
+                pictureFrameManager?.OnSlideshowConfigChanged(f.id);
+                SyncFramesInspector();
+            }, out _txtSlideViewToggle, out _dotSlideViewToggle);
+            _txtSlideViewToggle.fontSize = 18;
+
+            _btnSlideViewInterval = MakePillButton(slideRt, "SlideViewIntervalBtn", 496f, -14f, 82f, 50f, "15s", ColBtn, () =>
+            {
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null || settingsStore == null) return;
+                int curIdx = 1;
+                float bestDiff = float.MaxValue;
+                for (int k = 0; k < SlideshowIntervals.Length; k++)
+                {
+                    float diff = Mathf.Abs(f.slideshowIntervalSeconds - SlideshowIntervals[k]);
+                    if (diff < bestDiff) { bestDiff = diff; curIdx = k; }
+                }
+                f.slideshowIntervalSeconds = SlideshowIntervals[(curIdx + 1) % SlideshowIntervals.Length];
+                settingsStore.NotifyChanged(immediateSave: true);
+                pictureFrameManager?.ResetSlideshowTimer(f.id);
+                SyncFramesInspector();
+            }, out _txtSlideViewInterval);
+            _txtSlideViewInterval.fontSize = 18;
+
+            MakePillButton(slideRt, "SlideAllBtn", 586f, -14f, 84f, 50f, "All", ColBtn, () =>
+            {
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null) return;
+                pictureFrameManager?.SetSlideshowUseAll(f.id);
+                SyncFramesInspector();
+            }, out Text allBtnTxt);
+            allBtnTxt.fontSize = 18;
+
+            MakePillButton(slideRt, "SlideNoneBtn", 678f, -14f, 82f, 50f, "None", ColBtn, () =>
+            {
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null) return;
+                pictureFrameManager?.ClearSlideshowSelection(f.id);
+                SyncFramesInspector();
+            }, out Text noneBtnTxt);
+            noneBtnTxt.fontSize = 18;
+
+            _slideSelectionInfoText = MakeText(slideRt, "SlideSelInfo", 24f, -70f, 736f, 30f, "Tap photos below to include or exclude them for this frame.", 17, regularFont, ColTextMuted, TextAnchor.MiddleLeft);
+
+            for (int i = 0; i < SlideGridPageSize; i++)
+            {
+                int slot = i;
+                int row = i / 4;
+                int col = i % 4;
+                float tx = 24f + col * 188f;
+                float ty = -108f - row * 182f;
+                RectTransform tile = MakeSlicedBox(slideRt, $"SlideTile_{i}", tx, ty, 172f, 166f, UiSkinGenerator.CardSprite, ColBtn);
+                var btn = tile.gameObject.AddComponent<Button>();
+                btn.targetGraphic = tile.GetComponent<Image>();
+                btn.transition = Selectable.Transition.None;
+                btn.onClick.AddListener(() =>
+                {
+                    WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                    string file = _slideTileFileNames[slot];
+                    if (f == null || string.IsNullOrEmpty(file)) return;
+                    pictureFrameManager?.TogglePhotoInSlideshow(f.id, file);
+                    SyncFramesInspector();
+                });
+                _slideTileBtns[i] = btn;
+
+                var thumbGo = new GameObject("Thumb");
+                thumbGo.transform.SetParent(tile, false);
+                var trt = thumbGo.AddComponent<RectTransform>();
+                trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+                trt.offsetMin = new Vector2(6f, 34f); trt.offsetMax = new Vector2(-6f, -6f);
+                var thumb = thumbGo.AddComponent<RawImage>();
+                thumb.color = Color.white;
+                thumb.raycastTarget = false;
+                _slideTileThumbs[i] = thumb;
+
+                RectTransform badgeRt = MakeSlicedBox(tile, "Badge", 110f, -10f, 52f, 26f, UiSkinGenerator.CapsuleSprite, ColGreen);
+                var badgeImg = badgeRt.GetComponent<Image>();
+                badgeImg.raycastTarget = false;
+                _slideTileBadges[i] = badgeImg;
+                var badgeTxt = MakeText(badgeRt, "BadgeTxt", 0f, 0f, 52f, 26f, "IN", 15, boldFont, Color.white, TextAnchor.MiddleCenter);
+                badgeTxt.raycastTarget = false;
+                _slideTileBadgeTexts[i] = badgeTxt;
+
+                var nameTxt = MakeText(tile, "FileName", 8f, -134f, 156f, 28f, "", 15, regularFont, Color.white, TextAnchor.MiddleCenter);
+                nameTxt.raycastTarget = false;
+                _slideTileNames[i] = nameTxt;
+                tile.gameObject.SetActive(false);
+            }
+
+            _btnSlidePrevPage = MakePillButton(slideRt, "SlidePrevPageBtn", 24f, -468f, 160f, 46f, "< Prev Page", ColBtn, () =>
+            {
+                if (_slideGridPage > 0) _slideGridPage--;
+                SyncFramesInspector();
+                xrUiPointer?.RefreshInteractables();
+            }, out Text prevPageTxt);
+            prevPageTxt.fontSize = 18;
+
+            _slidePageText = MakeText(slideRt, "SlidePageTxt", 196f, -468f, 392f, 46f, "Page 1 / 1", 18, boldFont, ColTextMuted, TextAnchor.MiddleCenter);
+
+            _btnSlideNextPage = MakePillButton(slideRt, "SlideNextPageBtn", 600f, -468f, 160f, 46f, "Next Page >", ColBtn, () =>
+            {
+                _slideGridPage++;
+                SyncFramesInspector();
+                xrUiPointer?.RefreshInteractables();
+            }, out Text nextPageTxt);
+            nextPageTxt.fontSize = 18;
+
+            _framesSlideView.SetActive(false);
 
             // Crop view (non-destructive aspect ratio, zoom & pan)
             var cropGo = new GameObject("FramesCropView");
@@ -1595,21 +1763,25 @@ namespace CineHDMI.UI
 
         private void SetFramesSubView(int viewIdx)
         {
-            _framesSubView = Mathf.Clamp(viewIdx, 0, 2);
+            _framesSubView = Mathf.Clamp(viewIdx, 0, 3);
             if (_framesInspView != null) _framesInspView.SetActive(_framesSubView == 0);
-            if (_framesCropView != null) _framesCropView.SetActive(_framesSubView == 1);
-            if (_framesQrView != null) _framesQrView.SetActive(_framesSubView == 2);
+            if (_framesSlideView != null) _framesSlideView.SetActive(_framesSubView == 1);
+            if (_framesCropView != null) _framesCropView.SetActive(_framesSubView == 2);
+            if (_framesQrView != null) _framesQrView.SetActive(_framesSubView == 3);
 
             if (_btnFramesViewInsp != null && _btnFramesViewInsp.targetGraphic != null)
                 _btnFramesViewInsp.targetGraphic.color = _framesSubView == 0 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
+            if (_btnFramesViewSlide != null && _btnFramesViewSlide.targetGraphic != null)
+                _btnFramesViewSlide.targetGraphic.color = _framesSubView == 1 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
             if (_btnFramesViewCrop != null && _btnFramesViewCrop.targetGraphic != null)
-                _btnFramesViewCrop.targetGraphic.color = _framesSubView == 1 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
+                _btnFramesViewCrop.targetGraphic.color = _framesSubView == 2 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
             if (_btnFramesViewQr != null && _btnFramesViewQr.targetGraphic != null)
-                _btnFramesViewQr.targetGraphic.color = _framesSubView == 2 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
+                _btnFramesViewQr.targetGraphic.color = _framesSubView == 3 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
 
             if (_txtFramesViewInsp != null) _txtFramesViewInsp.color = _framesSubView == 0 ? Color.white : ColTextMuted;
-            if (_txtFramesViewCrop != null) _txtFramesViewCrop.color = _framesSubView == 1 ? Color.white : ColTextMuted;
-            if (_txtFramesViewQr != null) _txtFramesViewQr.color = _framesSubView == 2 ? Color.white : ColTextMuted;
+            if (_txtFramesViewSlide != null) _txtFramesViewSlide.color = _framesSubView == 1 ? Color.white : ColTextMuted;
+            if (_txtFramesViewCrop != null) _txtFramesViewCrop.color = _framesSubView == 2 ? Color.white : ColTextMuted;
+            if (_txtFramesViewQr != null) _txtFramesViewQr.color = _framesSubView == 3 ? Color.white : ColTextMuted;
             SyncFramesInspector();
             xrUiPointer?.RefreshInteractables();
         }
@@ -1617,7 +1789,13 @@ namespace CineHDMI.UI
         private void SyncFramesCropPreview(WallPictureFrame sel)
         {
             if (sel == null) return;
-            PictureFrameManager.ComputeFrameGeometryAndCrop(sel, out _, out Vector4 cropST);
+            float photoAspect = sel.aspectRatio;
+            if (photoLibrary != null && !string.IsNullOrEmpty(sel.imageFileName))
+            {
+                if (photoLibrary.GetOrLoadTexture(sel.imageFileName, out float loadedAspect) != null)
+                    photoAspect = Mathf.Clamp(loadedAspect, 0.4f, 2.8f);
+            }
+            PictureFrameManager.ComputeFrameGeometryAndCrop(sel, photoAspect, out _, out Vector4 cropST);
             var uvRect = new Rect(cropST.z, cropST.w, cropST.x, cropST.y);
             if (_framePreviewImg != null) _framePreviewImg.uvRect = uvRect;
             if (_cropPreviewImg != null) _cropPreviewImg.uvRect = uvRect;
@@ -1687,18 +1865,104 @@ namespace CineHDMI.UI
 
             bool slideOn = hasSel && sel.slideshowEnabled;
             string ivLabel = hasSel ? FormatSlideInterval(sel.slideshowIntervalSeconds) : "15s";
+            _uiPlaylistBuf.Clear();
+            if (hasSel && pictureFrameManager != null)
+                pictureFrameManager.BuildActiveSlideshowPlaylist(sel, _uiPlaylistBuf);
+            int playlistCount = _uiPlaylistBuf.Count;
+
             SetToggleVisual(_btnFrameSlideshow, _txtFrameSlideshow, _dotFrameSlideshow,
                 slideOn ? "Slide: ON" : "Slide: OFF",
                 slideOn ? ColGreen : ColBtn, slideOn);
             SetButtonVisual(_btnFrameSlideInterval, _txtFrameSlideInterval, ivLabel, slideOn ? ColAccent : ColBtn);
 
+            if (_btnFramePickSlides != null)
+            {
+                string pickLbl = !hasSel ? "Pick Photos" : (!sel.slideshowUseCustomPhotos ? "Pick (All)" : $"Pick ({playlistCount})");
+                Color pickCol = (hasSel && sel.slideshowUseCustomPhotos) ? ColAccent : ColBtn;
+                SetButtonVisual(_btnFramePickSlides, _txtFramePickSlides, pickLbl, pickCol);
+                xrUiPointer?.CacheBaseColor(_btnFramePickSlides);
+            }
+
             if (_framePhotoNameText != null)
             {
                 if (!hasSel) _framePhotoNameText.text = "Tap '+ Add Frame' to place a picture frame.";
-                else if (slideOn && photoCount < 2) _framePhotoNameText.text = "Slideshow ON (upload 2+ photos)";
-                else if (slideOn) _framePhotoNameText.text = $"[Slide {ivLabel}] {(string.IsNullOrEmpty(sel.imageFileName) ? "Default Art" : sel.imageFileName)}";
-                else if (string.IsNullOrEmpty(sel.imageFileName)) _framePhotoNameText.text = "Default Art (upload photos via Phone QR)";
+                else if (slideOn && playlistCount < 2)
+                    _framePhotoNameText.text = sel.slideshowUseCustomPhotos
+                        ? $"Slide ON (pick 2+, {playlistCount} chosen)"
+                        : "Slideshow ON (upload 2+ photos)";
+                else if (slideOn)
+                    _framePhotoNameText.text = $"[Slide {ivLabel} · {playlistCount}] {(string.IsNullOrEmpty(sel.imageFileName) ? "Default Art" : sel.imageFileName)}";
+                else if (string.IsNullOrEmpty(sel.imageFileName)) _framePhotoNameText.text = "Default Art (upload via Phone QR)";
                 else _framePhotoNameText.text = sel.imageFileName;
+            }
+
+            // Sync Slideshow photo picker header & lazy-load current page thumbnails only when sub-view is open
+            if (_slideViewTitleText != null)
+                _slideViewTitleText.text = hasSel ? $"{sel.label} · Slideshow" : "Slideshow Photos";
+            SetToggleVisual(_btnSlideViewToggle, _txtSlideViewToggle, _dotSlideViewToggle,
+                slideOn ? "Slide: ON" : "Slide: OFF",
+                slideOn ? ColGreen : ColBtn, slideOn);
+            SetButtonVisual(_btnSlideViewInterval, _txtSlideViewInterval, ivLabel, slideOn ? ColAccent : ColBtn);
+
+            if (_slideSelectionInfoText != null)
+            {
+                if (!hasSel)
+                    _slideSelectionInfoText.text = "Select or add a frame first to choose its slideshow photos.";
+                else if (photoCount == 0)
+                    _slideSelectionInfoText.text = "No photos yet — upload images via Phone QR or copy to Pictures/MyGameRoom.";
+                else if (!sel.slideshowUseCustomPhotos)
+                    _slideSelectionInfoText.text = $"Using ALL {photoCount} photos · Tap any photo to exclude it from {sel.label}.";
+                else if (playlistCount == 0)
+                    _slideSelectionInfoText.text = $"0 selected for {sel.label} — tap photos below to include them.";
+                else
+                    _slideSelectionInfoText.text = $"{playlistCount} of {photoCount} selected for {sel.label} · Frame aspect & zoom stay locked.";
+            }
+
+            if (_framesSubView == 1)
+            {
+                int totalPages = Mathf.Max(1, (photoCount + SlideGridPageSize - 1) / SlideGridPageSize);
+                _slideGridPage = Mathf.Clamp(_slideGridPage, 0, totalPages - 1);
+                var photos = photoLibrary != null ? photoLibrary.Photos : null;
+
+                for (int i = 0; i < SlideGridPageSize; i++)
+                {
+                    if (_slideTileBtns[i] == null) continue;
+                    int idx = _slideGridPage * SlideGridPageSize + i;
+                    bool active = photos != null && idx < photos.Count;
+                    _slideTileBtns[i].gameObject.SetActive(active);
+                    if (!active)
+                    {
+                        _slideTileFileNames[i] = null;
+                        continue;
+                    }
+
+                    string fname = photos[idx].fileName;
+                    _slideTileFileNames[i] = fname;
+                    Texture2D tex = photoLibrary.GetOrLoadTexture(fname, out _);
+                    bool included = hasSel && pictureFrameManager != null && pictureFrameManager.IsPhotoInSlideshow(sel, fname);
+
+                    if (_slideTileBtns[i].targetGraphic != null)
+                    {
+                        _slideTileBtns[i].targetGraphic.color = included ? ColGreen : new Color(0.14f, 0.16f, 0.24f, 0.78f);
+                        xrUiPointer?.CacheBaseColor(_slideTileBtns[i]);
+                    }
+                    if (_slideTileThumbs[i] != null)
+                    {
+                        _slideTileThumbs[i].texture = tex;
+                        _slideTileThumbs[i].color = included ? Color.white : new Color(0.45f, 0.47f, 0.54f, 0.60f);
+                    }
+                    if (_slideTileBadges[i] != null)
+                        _slideTileBadges[i].color = included ? ColGreen : new Color(0.15f, 0.17f, 0.24f, 0.88f);
+                    if (_slideTileBadgeTexts[i] != null)
+                        _slideTileBadgeTexts[i].text = included ? "IN" : "OUT";
+                    if (_slideTileNames[i] != null)
+                        _slideTileNames[i].text = fname.Length > 16 ? fname.Substring(0, 14) + ".." : fname;
+                }
+
+                if (_slidePageText != null)
+                    _slidePageText.text = $"Page {_slideGridPage + 1} / {totalPages}  ({photoCount} photos)";
+                if (_btnSlidePrevPage != null) _btnSlidePrevPage.interactable = _slideGridPage > 0;
+                if (_btnSlideNextPage != null) _btnSlideNextPage.interactable = _slideGridPage + 1 < totalPages;
             }
 
             Texture2D preview = (hasSel && photoLibrary != null && !string.IsNullOrEmpty(sel.imageFileName))
@@ -1752,6 +2016,8 @@ namespace CineHDMI.UI
 
             if (_frameWidthSlider != null) { _frameWidthSlider.value = hasSel ? sel.widthMeters : 0.65f; _frameWidthSlider.interactable = hasSel; }
             if (_frameWidthValText != null) _frameWidthValText.text = hasSel ? $"{sel.widthMeters:F2} m" : "—";
+            if (_frameWallOffsetSlider != null) { _frameWallOffsetSlider.value = hasSel ? sel.wallOffsetMeters : 0.0f; _frameWallOffsetSlider.interactable = hasSel; }
+            if (_frameWallOffsetValText != null) _frameWallOffsetValText.text = hasSel ? $"{sel.wallOffsetMeters * 100f:+0.0;-0.0;0.0} cm" : "—";
             if (_frameSpillSlider != null) { _frameSpillSlider.value = hasSel ? sel.ambilightGlow : 0.55f; _frameSpillSlider.interactable = hasSel; }
             if (_frameSpillValText != null) _frameSpillValText.text = hasSel ? $"{Mathf.RoundToInt(sel.ambilightGlow * 100f)}%" : "—";
 

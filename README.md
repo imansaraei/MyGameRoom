@@ -2,7 +2,13 @@
 
 Standalone **Meta Quest 3 / 3S** Mixed Reality living cinema & interactive room-lighting app built on the foundation of **CineHDMI** (`com.mygameroom.app` installs side-by-side alongside `CineHDMI`).
 
-## What's New in v2.0.1
+## What's New in v2.0.2
+
+- **Per-Frame Slideshow Photo Picker:** Open **Frames → Slideshow** (or tap **Pick** on any frame) to choose the exact subset of photos for that individual frame using a paginated 2×4 visual thumbnail grid with `IN` / `OUT` badges, **All**, and **None** buttons.
+- **Locked Frame Aspect Ratio & Crop During Slideshows:** When a frame cycles through portrait, square, or landscape photos during a slideshow, the frame's physical aspect ratio, size, zoom, pan, and filter stay completely locked — each incoming photo cover-fits cleanly with zero stretching or frame resizing.
+- **Per-Frame Wall Distance Slider:** Fine-tune how far each individual frame sits off the wall (`-5.0 cm` to `+30.0 cm`) right inside **Frames → Frame**.
+
+## Included from v2.0.1
 
 - **Pure Colors When Menu Closes + 2.0 cm Rounded Glass & Oak Wood Grain Frames:** Fixed the lingering selected-frame color washout and orb selection halo after closing the menu. Hang up to **12** resizable pictures on any scanned wall — **Borderless** (default, flush zero-bezel print straight on the wall), **Glass** (exact 2.0 cm thick rounded optical glass slab matching the Cinema Screen, with zero forced photo glare and the user-controlled Ambilight Spill Reflection slider), **Black**, **Oak** (procedural Warm Oak wood grain), and **Gallery White** (with inner mat). Each reflects live room Ambilight spill with zero extra GPU light loops.
 - **Per-Frame Slideshow:** Enable **Slide: ON** independently on any specific frame and cycle the interval (`5s / 15s / 30s / 60s / 5m`) to rotate smoothly through your local photo library with zero stutter or disk-write spikes.
@@ -25,8 +31,8 @@ Standalone **Meta Quest 3 / 3S** Mixed Reality living cinema & interactive room-
 - **Phase 3:** Polish, extra lamp/frame styles & final v2.0 release.
 
 ## Quick Install (Quest 3 / 3S)
-1. Download **`MyGameRoom-v2.0.1.apk`** from the [Releases](../../releases) page.
-2. Sideload onto your Quest 3 / 3S via SideQuest, a file manager, or `adb install -r MyGameRoom-v2.0.1.apk`.
+1. Download **`MyGameRoom-v2.0.2.apk`** from the [Releases](../../releases) page.
+2. Sideload onto your Quest 3 / 3S via SideQuest, a file manager, or `adb install -r MyGameRoom-v2.0.2.apk`.
 3. Allow **Connected cameras**, **Spatial / Scene data**, and the **USB capture card** prompt on first launch.
 
 ## License
