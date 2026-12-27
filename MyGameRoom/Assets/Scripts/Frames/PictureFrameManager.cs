@@ -10,15 +10,19 @@ using UnityEngine.Rendering;
 namespace CineHDMI.Frames
 {
     /// <summary>
-    /// Manages up to 12 hangable wall picture frames with 4 architectural frame styles
-    /// (Frameless Glass, Matte Black, Warm Oak, Gallery White), local photo textures,
-    /// room Ambilight spill tinting, and MRUK wall-snapping placement.
+    /// Manages up to 12 hangable wall picture frames with 5 architectural frame styles
+    /// (Borderless, 2.0 cm Rounded Optical Glass, Matte Black, Warm Oak, Gallery White),
+    /// local photo textures, per-frame slideshow, room Ambilight spill tinting, and MRUK wall-snapping placement.
     /// </summary>
     public sealed class PictureFrameManager : MonoBehaviour
     {
         public const int MaxFrames = 12;
         private const float ModeArmDelay = 0.25f;
         private const float FrameThickness = 0.022f;
+        private const float GlassFrontZ = 0.0006f;
+        private const float GlassThickness = 0.020f;
+        private const float GlassBevel = 0.0025f;
+        private const float GlassPhotoOffsetZ = -0.012f; // Back of 2.0cm slab ends at +0.0086m, 3.4mm clear of wall at +0.012m
 
         private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
         private static readonly int CropSTId = Shader.PropertyToID("_CropST");
@@ -26,6 +30,10 @@ namespace CineHDMI.Frames
         private static readonly int AmbientSpillId = Shader.PropertyToID("_AmbientSpillColor");
         private static readonly int AmbilightGlowId = Shader.PropertyToID("_AmbilightGlow");
         private static readonly int HighlightId = Shader.PropertyToID("_HighlightAmount");
+        private static readonly int FilterModeId = Shader.PropertyToID("_FilterMode");
+        private static readonly int MaterialModeId = Shader.PropertyToID("_MaterialMode");
+        private static readonly int CornerRadiusId = Shader.PropertyToID("_CornerRadius");
+        private static readonly int FrameAspectId = Shader.PropertyToID("_FrameAspect");
         private static readonly int DepthBiasId = Shader.PropertyToID("_EnvironmentDepthBias");
 
         private sealed class FrameRuntime
@@ -34,6 +42,12 @@ namespace CineHDMI.Frames
             public int lastStyle = -1;
             public Transform root;
             public MeshRenderer photoRenderer;
+            public MeshFilter glassSlabFilter;
+            public MeshRenderer glassSlabRenderer;
+            public Mesh glassSlabMesh;
+            public float lastSlabW = -1f;
+            public float lastSlabH = -1f;
+            public float nextSlideTime;
             public MeshRenderer borderTop, borderBottom, borderLeft, borderRight, matBack;
             public MaterialPropertyBlock photoMpb = new MaterialPropertyBlock();
             public MaterialPropertyBlock borderMpb = new MaterialPropertyBlock();
@@ -46,6 +60,7 @@ namespace CineHDMI.Frames
         [SerializeField] private ScreenPlacement screenPlacement;
         [SerializeField] private MRUK mruk;
         [SerializeField] private Material frameMaterial;
+        [SerializeField] private Material glassSlabMaterial;
 
         private readonly Dictionary<string, FrameRuntime> _runtimes = new Dictionary<string, FrameRuntime>();
         private readonly List<string> _staleIds = new List<string>(16);
@@ -58,6 +73,7 @@ namespace CineHDMI.Frames
         private string _selectedFrameId = string.Empty;
         private string _hoveredFrameId;
         private string _placingFrameId;
+        private bool _panelOpen;
         private float _modeArmTime;
         private float _nextSpillUpdate;
 
@@ -92,6 +108,10 @@ namespace CineHDMI.Frames
 
         private void OnDestroy()
         {
+            foreach (var rt in _runtimes.Values)
+            {
+                if (rt != null && rt.glassSlabMesh != null) Destroy(rt.glassSlabMesh);
+            }
             if (_quadMesh != null) Destroy(_quadMesh);
             if (_cubeMesh != null) Destroy(_cubeMesh);
             if (_whiteTex != null) Destroy(_whiteTex);
@@ -118,6 +138,11 @@ namespace CineHDMI.Frames
             {
                 Shader sh = Shader.Find("MyGameRoom/PictureFrame") ?? Shader.Find("Universal Render Pipeline/Unlit");
                 frameMaterial = new Material(sh);
+            }
+            if (glassSlabMaterial == null)
+            {
+                Shader sh = Shader.Find("CineHDMI/CinemaBezel") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                glassSlabMaterial = new Material(sh);
             }
         }
 
@@ -320,9 +345,40 @@ namespace CineHDMI.Frames
             frame.imageFileName = photos[next].fileName;
             photoLibrary.GetOrLoadTexture(frame.imageFileName, out float aspect);
             frame.aspectRatio = Mathf.Clamp(aspect, 0.4f, 2.8f);
+            ResetSlideshowTimer(frame.id);
             settingsStore?.NotifyChanged(immediateSave: true);
             SyncVisualsFromSettings();
             OnSelectionChanged?.Invoke(frame.id);
+        }
+
+        public void ResetSlideshowTimer(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            if (!_runtimes.TryGetValue(id, out FrameRuntime rt) || rt == null) return;
+            WallPictureFrame frame = FindFrame(id);
+            rt.nextSlideTime = (frame != null && frame.slideshowEnabled)
+                ? Time.unscaledTime + Mathf.Max(3f, frame.slideshowIntervalSeconds)
+                : 0f;
+        }
+
+        private void AdvanceFrameSlide(FrameRuntime rt, WallPictureFrame frame)
+        {
+            if (photoLibrary == null || photoLibrary.Photos.Count < 2) return;
+            var photos = photoLibrary.Photos;
+            int idx = -1;
+            for (int i = 0; i < photos.Count; i++)
+            {
+                if (string.Equals(photos[i].fileName, frame.imageFileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            int next = (idx + 1) % photos.Count;
+            frame.imageFileName = photos[next].fileName;
+            ApplyFrameVisuals(rt, frame);
+            if (_panelOpen && frame.id == _selectedFrameId)
+                OnSelectionChanged?.Invoke(frame.id);
         }
 
         public void StartPlaceFrame(string id)
@@ -360,8 +416,11 @@ namespace CineHDMI.Frames
             }
             for (int i = 0; i < _staleIds.Count; i++)
             {
-                if (_runtimes.TryGetValue(_staleIds[i], out FrameRuntime rt) && rt.root != null)
-                    Destroy(rt.root.gameObject);
+                if (_runtimes.TryGetValue(_staleIds[i], out FrameRuntime rt))
+                {
+                    if (rt.glassSlabMesh != null) Destroy(rt.glassSlabMesh);
+                    if (rt.root != null) Destroy(rt.root.gameObject);
+                }
                 _runtimes.Remove(_staleIds[i]);
             }
 
@@ -398,12 +457,26 @@ namespace CineHDMI.Frames
                 return mr;
             }
 
+            var glassGo = new GameObject("GlassSlab");
+            glassGo.transform.SetParent(rootGo.transform, false);
+            var glassMesh = new Mesh { name = $"FrameGlassSlab_{frame.id}" };
+            var glassFilter = glassGo.AddComponent<MeshFilter>();
+            glassFilter.sharedMesh = glassMesh;
+            var glassMr = glassGo.AddComponent<MeshRenderer>();
+            glassMr.sharedMaterial = glassSlabMaterial;
+            glassMr.shadowCastingMode = ShadowCastingMode.Off;
+            glassMr.receiveShadows = false;
+            glassGo.SetActive(false);
+
             return new FrameRuntime
             {
                 id = frame.id,
                 lastStyle = frame.frameStyle,
                 root = rootGo.transform,
                 photoRenderer = MakePart("Photo", _quadMesh),
+                glassSlabFilter = glassFilter,
+                glassSlabRenderer = glassMr,
+                glassSlabMesh = glassMesh,
                 matBack = MakePart("MatBack", _cubeMesh),
                 borderTop = MakePart("BorderTop", _cubeMesh),
                 borderBottom = MakePart("BorderBottom", _cubeMesh),
@@ -441,11 +514,18 @@ namespace CineHDMI.Frames
             float w = frame.widthMeters;
             float h = w / Mathf.Max(0.35f, displayAspect);
             bool borderless = frame.frameStyle == 0;
+            bool glass = frame.frameStyle == 1;
+            float cornerRadiusMeters = Mathf.Clamp(h * CurvedScreenMesh.CornerRadiusRatio, 0.006f, Mathf.Min(w, h) * 0.20f);
+            float cornerRadiusNorm = glass ? (cornerRadiusMeters / Mathf.Max(h, 0.01f)) : 0f;
 
             rt.photoMpb.SetTexture(MainTexId, photoTex);
             rt.photoMpb.SetVector(CropSTId, cropST);
             rt.photoMpb.SetColor(BaseColorId, Color.white);
             rt.photoMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
+            rt.photoMpb.SetFloat(FilterModeId, frame.filterMode);
+            rt.photoMpb.SetFloat(MaterialModeId, 0f);
+            rt.photoMpb.SetFloat(CornerRadiusId, cornerRadiusNorm);
+            rt.photoMpb.SetFloat(FrameAspectId, displayAspect);
             rt.photoRenderer.SetPropertyBlock(rt.photoMpb);
 
             if (borderless)
@@ -453,6 +533,7 @@ namespace CineHDMI.Frames
                 // Flush zero-bezel print mounted directly against the wall
                 rt.photoRenderer.transform.localPosition = new Vector3(0f, 0f, -0.002f);
                 rt.photoRenderer.transform.localScale = new Vector3(w, h, 1f);
+                if (rt.glassSlabRenderer != null) rt.glassSlabRenderer.gameObject.SetActive(false);
                 rt.matBack.gameObject.SetActive(false);
                 rt.borderTop.gameObject.SetActive(false);
                 rt.borderBottom.gameObject.SetActive(false);
@@ -461,6 +542,38 @@ namespace CineHDMI.Frames
                 return;
             }
 
+            if (glass)
+            {
+                // 2.0 cm rounded optical glass slab matching the Cinema Screen exactly
+                rt.matBack.gameObject.SetActive(false);
+                rt.borderTop.gameObject.SetActive(false);
+                rt.borderBottom.gameObject.SetActive(false);
+                rt.borderLeft.gameObject.SetActive(false);
+                rt.borderRight.gameObject.SetActive(false);
+
+                rt.photoRenderer.transform.localPosition = new Vector3(0f, 0f, GlassPhotoOffsetZ);
+                rt.photoRenderer.transform.localScale = new Vector3(w, h, 1f);
+
+                if (rt.glassSlabRenderer != null && rt.glassSlabMesh != null)
+                {
+                    rt.glassSlabRenderer.transform.localPosition = new Vector3(0f, 0f, GlassPhotoOffsetZ);
+                    rt.glassSlabRenderer.transform.localScale = Vector3.one;
+                    if (rt.glassSlabMesh.vertexCount == 0 ||
+                        Mathf.Abs(w - rt.lastSlabW) > 0.0005f ||
+                        Mathf.Abs(h - rt.lastSlabH) > 0.0005f)
+                    {
+                        CurvedScreenMesh.BuildFlatGlassSlabMesh(
+                            rt.glassSlabMesh, w, h, cornerRadiusMeters,
+                            GlassFrontZ, GlassThickness, GlassBevel, includeFrontFace: false);
+                        rt.lastSlabW = w;
+                        rt.lastSlabH = h;
+                    }
+                    rt.glassSlabRenderer.gameObject.SetActive(true);
+                }
+                return;
+            }
+
+            if (rt.glassSlabRenderer != null) rt.glassSlabRenderer.gameObject.SetActive(false);
             rt.matBack.gameObject.SetActive(true);
             rt.borderTop.gameObject.SetActive(true);
             rt.borderBottom.gameObject.SetActive(true);
@@ -468,8 +581,8 @@ namespace CineHDMI.Frames
             rt.borderRight.gameObject.SetActive(true);
 
             float matPad = frame.frameStyle == 4 ? Mathf.Clamp(w * 0.08f, 0.03f, 0.08f) : 0f; // Gallery White inner mat
-            float molding = frame.frameStyle == 1 ? 0.006f : Mathf.Clamp(w * 0.042f, 0.018f, 0.045f);
-            float depth = frame.frameStyle == 1 ? 0.012f : FrameThickness;
+            float molding = Mathf.Clamp(w * 0.042f, 0.018f, 0.045f);
+            float depth = FrameThickness;
 
             float outerW = w + matPad * 2f;
             float outerH = h + matPad * 2f;
@@ -485,19 +598,23 @@ namespace CineHDMI.Frames
             Color borderCol;
             switch (frame.frameStyle)
             {
-                case 1: borderCol = new Color(0.76f, 0.80f, 0.86f, 1f); break; // Glass slim rim
                 case 2: borderCol = new Color(0.10f, 0.11f, 0.13f, 1f); break; // Matte Black
                 case 3: borderCol = new Color(0.56f, 0.39f, 0.24f, 1f); break; // Warm Oak
                 default: borderCol = new Color(0.92f, 0.91f, 0.89f, 1f); break; // Gallery White
             }
 
+            float borderMatMode = frame.frameStyle == 3 ? 1f : 0f; // Procedural wood grain ONLY on Oak
             rt.borderMpb.SetTexture(MainTexId, _whiteTex);
             rt.borderMpb.SetVector(CropSTId, new Vector4(1f, 1f, 0f, 0f));
             rt.borderMpb.SetColor(BaseColorId, frame.frameStyle == 4 ? new Color(0.95f, 0.94f, 0.91f, 1f) : borderCol);
             rt.borderMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
+            rt.borderMpb.SetFloat(FilterModeId, 0f);
+            rt.borderMpb.SetFloat(MaterialModeId, frame.frameStyle == 4 ? 0f : borderMatMode);
+            rt.borderMpb.SetFloat(CornerRadiusId, 0f);
             rt.matBack.SetPropertyBlock(rt.borderMpb);
 
             rt.borderMpb.SetColor(BaseColorId, borderCol);
+            rt.borderMpb.SetFloat(MaterialModeId, borderMatMode);
             float bz = -depth * 0.55f;
             float bd = depth + 0.008f;
             rt.borderTop.transform.localPosition = new Vector3(0f, outerH * 0.5f + molding * 0.5f, bz);
@@ -524,7 +641,11 @@ namespace CineHDMI.Frames
 
             if (frameMaterial != null && frameMaterial.HasProperty(DepthBiasId))
                 frameMaterial.SetFloat(DepthBiasId, settingsStore.Current.depthBias);
+            if (glassSlabMaterial != null && glassSlabMaterial.HasProperty(DepthBiasId))
+                glassSlabMaterial.SetFloat(DepthBiasId, settingsStore.Current.depthBias);
 
+            float now = Time.unscaledTime;
+            bool canSlideshow = photoLibrary != null && photoLibrary.Photos.Count > 1;
             List<WallPictureFrame> list = settingsStore.Current.pictureFrames;
             for (int i = 0; i < list.Count; i++)
             {
@@ -532,26 +653,48 @@ namespace CineHDMI.Frames
                 if (frame == null || !frame.enabled) continue;
                 if (!_runtimes.TryGetValue(frame.id, out FrameRuntime rt)) continue;
 
+                if (frame.slideshowEnabled && canSlideshow)
+                {
+                    float interval = Mathf.Max(3f, frame.slideshowIntervalSeconds);
+                    if (rt.nextSlideTime <= 0f)
+                        rt.nextSlideTime = now + interval;
+                    else if (now >= rt.nextSlideTime)
+                    {
+                        rt.nextSlideTime = now + interval;
+                        AdvanceFrameSlide(rt, frame);
+                    }
+                }
+                else
+                {
+                    rt.nextSlideTime = 0f;
+                }
+
                 Color spill = relightingController != null
                     ? relightingController.SampleRoomLightAt(frame.Position, frame.WallNormal)
                     : Color.black;
 
-                bool sel = _selectedFrameId == frame.id || _placingFrameId == frame.id;
+                bool placing = _placingFrameId == frame.id;
+                bool selInMenu = _panelOpen && _selectedFrameId == frame.id;
                 bool hov = _hoveredFrameId == frame.id;
-                float hl = hov ? 1f : (sel ? 0.35f : 0f);
+                // Keep photo colors 100% pure once the menu closes (and while selected for color-accurate editing)
+                float photoHl = placing ? 0.35f : (hov ? 0.45f : 0f);
+                float borderHl = placing ? 0.65f : (hov ? 0.60f : (selInMenu ? 0.50f : 0f));
 
                 rt.photoMpb.SetColor(AmbientSpillId, spill);
                 rt.photoMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
-                rt.photoMpb.SetFloat(HighlightId, hl);
+                rt.photoMpb.SetFloat(HighlightId, photoHl);
                 rt.photoRenderer.SetPropertyBlock(rt.photoMpb);
 
-                rt.borderMpb.SetColor(AmbientSpillId, spill);
-                rt.borderMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
-                rt.borderMpb.SetFloat(HighlightId, hl * 0.5f);
-                rt.borderTop.SetPropertyBlock(rt.borderMpb);
-                rt.borderBottom.SetPropertyBlock(rt.borderMpb);
-                rt.borderLeft.SetPropertyBlock(rt.borderMpb);
-                rt.borderRight.SetPropertyBlock(rt.borderMpb);
+                if (frame.frameStyle > 1)
+                {
+                    rt.borderMpb.SetColor(AmbientSpillId, spill);
+                    rt.borderMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
+                    rt.borderMpb.SetFloat(HighlightId, borderHl);
+                    rt.borderTop.SetPropertyBlock(rt.borderMpb);
+                    rt.borderBottom.SetPropertyBlock(rt.borderMpb);
+                    rt.borderLeft.SetPropertyBlock(rt.borderMpb);
+                    rt.borderRight.SetPropertyBlock(rt.borderMpb);
+                }
             }
         }
 
@@ -560,9 +703,11 @@ namespace CineHDMI.Frames
             bool hasRay,
             bool selectDown,
             bool blockedByUi,
+            bool panelOpen,
             out bool hitFrame,
             out Vector3 hitPoint)
         {
+            _panelOpen = panelOpen;
             hitFrame = false;
             hitPoint = Vector3.zero;
             _hoveredFrameId = null;

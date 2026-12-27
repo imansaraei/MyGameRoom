@@ -65,6 +65,7 @@ namespace CineHDMI.Ambilight
         private string _hoveredLampId;
         private string _movingLampId;
         private string _pickingLampId;
+        private bool _panelOpen;
         private float _modeArmTime;
         private bool _hasReticleHit;
         private Vector3 _reticleHitPos;
@@ -422,6 +423,7 @@ namespace CineHDMI.Ambilight
             out bool isHoveringOrInteracting,
             out Vector3 hitPoint)
         {
+            _panelOpen = panelOpen;
             isHoveringOrInteracting = false;
             hitPoint = Vector3.zero;
             _hoveredLampId = null;
@@ -642,7 +644,7 @@ namespace CineHDMI.Ambilight
                 rt.currentColor = Color.Lerp(rt.currentColor, target, blend);
 
                 bool isHovered = _hoveredLampId == lamp.id;
-                bool isSelected = _selectedLightId == lamp.id || _movingLampId == lamp.id || _pickingLampId == lamp.id;
+                bool isSelected = (_panelOpen && _selectedLightId == lamp.id) || _movingLampId == lamp.id || _pickingLampId == lamp.id;
                 rt.hoverAnim = Mathf.Lerp(rt.hoverAnim, isHovered ? 1f : 0f, animK);
                 float targetScale = lamp.orbScale * (isHovered ? 1.18f : (isSelected ? 1.08f : 1.0f));
                 rt.currentScale = Mathf.Lerp(rt.currentScale, targetScale, animK);

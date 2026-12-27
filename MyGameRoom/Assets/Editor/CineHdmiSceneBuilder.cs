@@ -42,7 +42,7 @@ namespace CineHDMI.Editor
         private const string PictureFrameMatPath = "Assets/Materials/PictureFrameMat.mat";
         private const string RegularFontPath = "Assets/Fonts/Inter-Regular.ttf";
         private const string BoldFontPath = "Assets/Fonts/Roboto-Bold.ttf";
-        private const string ApkOutputPath = "Builds/MyGameRoom-v2.0.0.apk";
+        private const string ApkOutputPath = "Builds/MyGameRoom-v2.0.1.apk";
 
         [MenuItem("MyGameRoom/Setup Project & Build Scene")]
         public static void SetupAndBuildScene()
@@ -114,8 +114,8 @@ namespace CineHDMI.Editor
             PlayerSettings.companyName = "Iman Saraei";
             PlayerSettings.productName = "My Game Room";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.mygameroom.app");
-            PlayerSettings.bundleVersion = "2.0.0";
-            PlayerSettings.Android.bundleVersionCode = 5;
+            PlayerSettings.bundleVersion = "2.0.1";
+            PlayerSettings.Android.bundleVersionCode = 6;
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -599,6 +599,7 @@ namespace CineHDMI.Editor
             WireSerialized(frameMgr, "screenPlacement", screenPlacement);
             WireSerialized(frameMgr, "mruk", mruk);
             WireSerialized(frameMgr, "frameMaterial", frameMat);
+            WireSerialized(frameMgr, "glassSlabMaterial", bezelMat);
 
             WireSerialized(panelCtrl, "panelCanvas", panelCanvas);
             WireSerialized(panelCtrl, "panelRect", panelRect);

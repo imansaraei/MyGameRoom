@@ -95,6 +95,7 @@ namespace CineHDMI.Core
         public string imageFileName = string.Empty;
         public int frameStyle = 0; // 0=Borderless, 1=Glass, 2=Black, 3=Oak, 4=Gallery
         public int aspectMode = 0; // 0=Auto, 1=1:1, 2=4:3, 3=16:9, 4=3:4, 5=9:16
+        public int filterMode = 0; // 0=Original, 1=Vivid, 2=Warm, 3=Cool, 4=Mono, 5=Sepia, 6=Duotone, 7=Film Fade
         public float cropZoom = 1.0f;
         public float cropPanX = 0.0f;
         public float cropPanY = 0.0f;
@@ -108,6 +109,8 @@ namespace CineHDMI.Core
         public float normZ = -1f;
         public float ambilightGlow = 0.55f;
         public bool enabled = true;
+        public bool slideshowEnabled = false;
+        public float slideshowIntervalSeconds = 15f;
 
         public Vector3 Position
         {
@@ -133,12 +136,15 @@ namespace CineHDMI.Core
         {
             frameStyle = Mathf.Clamp(frameStyle, 0, 4);
             aspectMode = Mathf.Clamp(aspectMode, 0, 5);
+            filterMode = Mathf.Clamp(filterMode, 0, 7);
             cropZoom = Mathf.Clamp(cropZoom, 1.0f, 4.0f);
             cropPanX = Mathf.Clamp(cropPanX, -1.0f, 1.0f);
             cropPanY = Mathf.Clamp(cropPanY, -1.0f, 1.0f);
             widthMeters = Mathf.Clamp(widthMeters, 0.25f, 2.40f);
             aspectRatio = Mathf.Clamp(aspectRatio, 0.40f, 2.80f);
             ambilightGlow = Mathf.Clamp01(ambilightGlow);
+            if (slideshowIntervalSeconds < 3f) slideshowIntervalSeconds = 15f;
+            slideshowIntervalSeconds = Mathf.Clamp(slideshowIntervalSeconds, 3f, 600f);
         }
     }
 

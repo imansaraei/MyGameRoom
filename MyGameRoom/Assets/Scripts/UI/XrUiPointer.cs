@@ -346,6 +346,7 @@ namespace CineHDMI.UI
                     _hasActiveRay,
                     _selectDownThisFrame,
                     IsPointerOverPanel || bubbleHit || wallAim || lampAim || lampHit,
+                    panelOpen,
                     out frameHit,
                     out frameHitPoint);
             }
