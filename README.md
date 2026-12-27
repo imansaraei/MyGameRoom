@@ -2,10 +2,12 @@
 
 Standalone **Meta Quest 3 / 3S** Mixed Reality living cinema & interactive room-lighting app built on the foundation of **CineHDMI** (`com.mygameroom.app` installs side-by-side alongside `CineHDMI`).
 
-## What's New in v2.0 — Phase 2
+## What's New in v2.0.0
 
-- **Wall Picture Frames (Up to 12):** Hang resizable photo frames on any scanned wall in 4 architectural styles (**Frameless Glass**, **Matte Black**, **Warm Oak**, **Gallery White** with inner mat). Each frame reflects live room Ambilight spill from your screen and placed orbs with zero extra GPU shader loops.
-- **Built-in Wi-Fi Phone Uploader (QR Code):** Open **Frames → Phone QR**, turn on **Wi-Fi Upload**, and scan the QR code with your phone on the same Wi-Fi (no Google login or app needed). Supports JPG, PNG, WebP, and iPhone HEIC (automatically resized to crisp JPEG on your phone and stored locally on Quest 3).
+- **Borderless Wall Prints + 4 Frame Styles:** Hang up to **12** resizable pictures on any scanned wall — **Borderless** (default, flush zero-bezel print straight on the wall), **Glass**, **Black**, **Oak**, and **Gallery White** (with inner mat). Each reflects live room Ambilight spill with zero extra GPU light loops.
+- **Live Non-Destructive Image Cropping:** Open **Frames → Crop** to switch aspect ratios (`Auto`, `1:1`, `4:3`, `16:9`, `3:4`, `9:16`), **Zoom** (`1.0x–4.0x`), and **Pan X / Y** with instant live preview on both the menu and the wall (never stretches images).
+- **Grab-and-Move Settings Panel:** Pinch & drag the sleek bottom pill handle (or empty top header strip) to reposition the Settings Panel anywhere in your room; it smoothly rotates to face you.
+- **Built-in Wi-Fi Phone Uploader (QR Code):** Open **Frames → Phone QR**, toggle **Wi-Fi Upload: ON**, and scan the QR code with your phone on home Wi-Fi (no Google login or app needed). Supports JPG, PNG, WebP, and iPhone HEIC (automatically resized to crisp JPEG on your phone and stored locally on Quest 3).
 - **Local Folder Loading:** Automatically scans your headset's `Frames/` folder and `/sdcard/Pictures/MyGameRoom`.
 
 ## Phase 1 Features (Included)
@@ -22,8 +24,8 @@ Standalone **Meta Quest 3 / 3S** Mixed Reality living cinema & interactive room-
 - **Phase 3:** Polish, extra lamp/frame styles & final v2.0 release.
 
 ## Quick Install (Quest 3 / 3S)
-1. Download **`MyGameRoom-v2.0.0-p2.apk`** from the [Releases](../../releases) page.
-2. Sideload onto your Quest 3 / 3S via SideQuest, a file manager, or `adb install -r MyGameRoom-v2.0.0-p2.apk`.
+1. Download **`MyGameRoom-v2.0.0.apk`** from the [Releases](../../releases) page.
+2. Sideload onto your Quest 3 / 3S via SideQuest, a file manager, or `adb install -r MyGameRoom-v2.0.0.apk`.
 3. Allow **Connected cameras**, **Spatial / Scene data**, and the **USB capture card** prompt on first launch.
 
 ## License

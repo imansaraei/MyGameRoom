@@ -199,11 +199,14 @@ namespace CineHDMI.UI
         private Image _dotWifiUpload;
         private Button _btnFramesViewInsp;
         private Text _txtFramesViewInsp;
+        private Button _btnFramesViewCrop;
+        private Text _txtFramesViewCrop;
         private Button _btnFramesViewQr;
         private Text _txtFramesViewQr;
         private GameObject _framesInspView;
+        private GameObject _framesCropView;
         private GameObject _framesQrView;
-        private bool _framesShowQr;
+        private int _framesSubView; // 0=Frame, 1=Crop, 2=Phone QR
         private readonly Button[] _frameSelButtons = new Button[PictureFrameManager.MaxFrames];
         private readonly Text[] _frameSelTexts = new Text[PictureFrameManager.MaxFrames];
         private readonly Image[] _frameSelDots = new Image[PictureFrameManager.MaxFrames];
@@ -212,13 +215,22 @@ namespace CineHDMI.UI
         private Text _txtFrameEnable;
         private Image _dotFrameEnable;
         private RawImage _framePreviewImg;
+        private RawImage _cropPreviewImg;
         private Text _framePhotoNameText;
-        private readonly Button[] _frameStyleBtns = new Button[4];
-        private readonly Text[] _frameStyleTexts = new Text[4];
+        private readonly Button[] _frameStyleBtns = new Button[5];
+        private readonly Text[] _frameStyleTexts = new Text[5];
+        private readonly Button[] _cropAspectBtns = new Button[6];
+        private readonly Text[] _cropAspectTexts = new Text[6];
         private Slider _frameWidthSlider;
         private Text _frameWidthValText;
         private Slider _frameSpillSlider;
         private Text _frameSpillValText;
+        private Slider _cropZoomSlider;
+        private Text _cropZoomValText;
+        private Slider _cropPanXSlider;
+        private Text _cropPanXValText;
+        private Slider _cropPanYSlider;
+        private Text _cropPanYValText;
         private RawImage _qrRawImage;
         private Text _qrUrlText;
         private Text _qrStatusText;
@@ -589,7 +601,13 @@ namespace CineHDMI.UI
                 screenPlacement?.RecenterInFrontOfUser(savePose: true);
             }, out _);
 
-            MakeText(footCard, "RoadmapText", 640f, -14f, 730f, 72f, "My Game Room v2.0.0-p2", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
+            MakeText(footCard, "RoadmapText", 640f, -14f, 730f, 72f, "My Game Room v2.0.0", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
+
+            // 5. Sleek VisionOS-style bottom grab handle pill to drag & reposition the Settings Panel
+            RectTransform handleRt = MakeSlicedBox(panelRect, "PanelMoveHandle", 530f, -1160f, 420f, 26f, UiSkinGenerator.CapsuleSprite, new Color(0.96f, 0.97f, 1.0f, 0.62f));
+            var handleImg = handleRt.GetComponent<Image>();
+            handleImg.raycastTarget = false;
+            xrUiPointer?.SetPanelMoveHandle(handleImg);
 
             SelectTab(0);
             SyncFromSettings();
@@ -1254,20 +1272,22 @@ namespace CineHDMI.UI
             RectTransform card = MakeSlicedBox(panelRect, "FramesTabCard", 40f, -252f, 1400f, 724f, UiSkinGenerator.CardSprite, ColCard);
             MakeText(card, "FramesTitle", 36f, -20f, 500f, 44f, "WALL PICTURE FRAMES", 24, boldFont, ColAccent, TextAnchor.MiddleLeft);
 
-            // Sub-view switcher: Inspector | Phone QR
-            RectTransform subBar = MakeSlicedBox(card, "FramesSubBar", 560f, -18f, 408f, 48f, UiSkinGenerator.CapsuleSprite, ColTabBar);
-            _btnFramesViewInsp = MakePillButton(subBar, "FramesSubInsp", 4f, -4f, 196f, 40f, "Inspector", ColAccent, () => SetFramesSubView(false), out _txtFramesViewInsp);
-            _btnFramesViewQr = MakePillButton(subBar, "FramesSubQr", 208f, -4f, 196f, 40f, "Phone QR", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(true), out _txtFramesViewQr);
-            _txtFramesViewInsp.fontSize = 20;
-            _txtFramesViewQr.fontSize = 20;
+            // Sub-view switcher: Frame | Crop | Phone QR
+            RectTransform subBar = MakeSlicedBox(card, "FramesSubBar", 460f, -18f, 516f, 48f, UiSkinGenerator.CapsuleSprite, ColTabBar);
+            _btnFramesViewInsp = MakePillButton(subBar, "FramesSubInsp", 4f, -4f, 166f, 40f, "Frame", ColAccent, () => SetFramesSubView(0), out _txtFramesViewInsp);
+            _btnFramesViewCrop = MakePillButton(subBar, "FramesSubCrop", 174f, -4f, 166f, 40f, "Crop", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(1), out _txtFramesViewCrop);
+            _btnFramesViewQr = MakePillButton(subBar, "FramesSubQr", 344f, -4f, 166f, 40f, "Phone QR", new Color(0f, 0f, 0f, 0.01f), () => SetFramesSubView(2), out _txtFramesViewQr);
+            _txtFramesViewInsp.fontSize = 19;
+            _txtFramesViewCrop.fontSize = 19;
+            _txtFramesViewQr.fontSize = 19;
 
-            _framesStatusText = MakeText(card, "FramesStatus", 988f, -20f, 376f, 44f, "0 / 12 Frames · 0 Photos", 20, boldFont, ColTextMuted, TextAnchor.MiddleRight);
+            _framesStatusText = MakeText(card, "FramesStatus", 990f, -20f, 374f, 44f, "0 / 12 Frames · 0 Photos", 20, boldFont, ColTextMuted, TextAnchor.MiddleRight);
 
             // Top action bar
             MakePillButton(card, "AddFrameBtn", 36f, -80f, 230f, 62f, "+ Add Frame", ColAccent, () =>
             {
-                pictureFrameManager?.AddFrame(1);
-                SetFramesSubView(false);
+                pictureFrameManager?.AddFrame(0);
+                SetFramesSubView(0);
                 SyncFramesInspector();
                 xrUiPointer?.RefreshInteractables();
             }, out _);
@@ -1276,7 +1296,7 @@ namespace CineHDMI.UI
             {
                 if (photoServer == null) return;
                 photoServer.ToggleServer();
-                if (photoServer.IsRunning) SetFramesSubView(true);
+                if (photoServer.IsRunning) SetFramesSubView(2);
                 SyncFramesInspector();
             }, out _txtWifiUpload, out _dotWifiUpload);
 
@@ -1303,7 +1323,7 @@ namespace CineHDMI.UI
                 {
                     if (settingsStore == null || slot >= settingsStore.Current.pictureFrames.Count) return;
                     pictureFrameManager?.SelectFrame(settingsStore.Current.pictureFrames[slot].id);
-                    SetFramesSubView(false);
+                    SetFramesSubView(0);
                     SyncFramesInspector();
                 }, out _frameSelTexts[i], out _frameSelDots[i]);
                 _frameSelTexts[i].fontSize = 19;
@@ -1359,20 +1379,20 @@ namespace CineHDMI.UI
             MakePillButton(inspRt, "PhotoOpenQrBtn", 524f, -92f, 236f, 58f, "Upload via Phone", ColAccent, () =>
             {
                 if (photoServer != null && !photoServer.IsRunning) photoServer.StartServer();
-                SetFramesSubView(true);
+                SetFramesSubView(2);
                 SyncFramesInspector();
             }, out Text openQrTxt);
             openQrTxt.fontSize = 20;
 
             _framePhotoNameText = MakeText(inspRt, "PhotoNameTxt", 236f, -162f, 524f, 62f, "Default Art (upload photos via Phone QR)", 19, regularFont, ColTextMuted, TextAnchor.MiddleLeft);
 
-            // Style row: Glass | Black | Oak | Gallery
+            // Style row: Borderless | Glass | Black | Oak | Gallery
             MakeText(inspRt, "StyleLbl", 24f, -244f, 240f, 28f, "FRAME STYLE", 18, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
-            string[] styleNames = { "Glass", "Black", "Oak", "Gallery" };
-            for (int st = 0; st < 4; st++)
+            string[] styleNames = { "Borderless", "Glass", "Black", "Oak", "Gallery" };
+            for (int st = 0; st < 5; st++)
             {
                 int styleIdx = st;
-                _frameStyleBtns[st] = MakePillButton(inspRt, $"Style_{styleNames[st]}", 24f + st * 186f, -278f, 176f, 50f, styleNames[st], ColBtn, () =>
+                _frameStyleBtns[st] = MakePillButton(inspRt, $"Style_{styleNames[st]}", 24f + st * 149f, -278f, 138f, 50f, styleNames[st], ColBtn, () =>
                 {
                     WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
                     if (f == null || settingsStore == null) return;
@@ -1381,7 +1401,7 @@ namespace CineHDMI.UI
                     pictureFrameManager?.SyncVisualsFromSettings();
                     SyncFramesInspector();
                 }, out _frameStyleTexts[st]);
-                _frameStyleTexts[st].fontSize = 20;
+                _frameStyleTexts[st].fontSize = 18;
             }
 
             _frameWidthSlider = MakeCompactSlider(inspRt, "FrameWidth", 24f, -342f, 736f, "Frame Width", 0.25f, 2.40f, 0.65f, val =>
@@ -1402,6 +1422,88 @@ namespace CineHDMI.UI
                 f.ambilightGlow = val;
                 settingsStore.NotifyChanged();
             }, out _frameSpillValText);
+
+            // Crop view (non-destructive aspect ratio, zoom & pan)
+            var cropGo = new GameObject("FramesCropView");
+            cropGo.transform.SetParent(rightCard, false);
+            var cropRt = cropGo.AddComponent<RectTransform>();
+            cropRt.anchorMin = Vector2.zero; cropRt.anchorMax = Vector2.one;
+            cropRt.offsetMin = Vector2.zero; cropRt.offsetMax = Vector2.zero;
+            _framesCropView = cropGo;
+
+            RectTransform cropPrevBox = MakeSlicedBox(cropRt, "CropPreviewBox", 24f, -18f, 224f, 168f, UiSkinGenerator.CardSprite, new Color(0.06f, 0.08f, 0.12f, 0.9f));
+            var cropRawGo = new GameObject("CropPreviewRaw");
+            cropRawGo.transform.SetParent(cropPrevBox, false);
+            var cprt = cropRawGo.AddComponent<RectTransform>();
+            cprt.anchorMin = Vector2.zero; cprt.anchorMax = Vector2.one;
+            cprt.offsetMin = new Vector2(4f, 4f); cprt.offsetMax = new Vector2(-4f, -4f);
+            _cropPreviewImg = cropRawGo.AddComponent<RawImage>();
+            _cropPreviewImg.color = Color.white;
+
+            MakeText(cropRt, "CropHdr", 268f, -18f, 290f, 42f, "Crop & Aspect Ratio", 24, boldFont, ColTextPrimary, TextAnchor.MiddleLeft);
+            MakePillButton(cropRt, "CropResetBtn", 574f, -16f, 186f, 48f, "Reset Crop", ColBtn, () =>
+            {
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null || settingsStore == null) return;
+                f.aspectMode = 0; f.cropZoom = 1.0f; f.cropPanX = 0f; f.cropPanY = 0f;
+                settingsStore.NotifyChanged(immediateSave: true);
+                pictureFrameManager?.SyncVisualsFromSettings();
+                SyncFramesInspector();
+            }, out _);
+
+            MakeText(cropRt, "AspectLbl", 268f, -72f, 240f, 26f, "ASPECT RATIO", 17, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
+            string[] aspectLabels = { "Auto", "1:1", "4:3", "16:9", "3:4", "9:16" };
+            for (int a = 0; a < 6; a++)
+            {
+                int modeIdx = a;
+                int row = a / 3;
+                int col = a % 3;
+                _cropAspectBtns[a] = MakePillButton(cropRt, $"Aspect_{a}", 268f + col * 168f, -104f - row * 48f, 158f, 42f, aspectLabels[a], ColBtn, () =>
+                {
+                    WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                    if (f == null || settingsStore == null) return;
+                    f.aspectMode = modeIdx;
+                    settingsStore.NotifyChanged(immediateSave: true);
+                    pictureFrameManager?.SyncVisualsFromSettings();
+                    SyncFramesInspector();
+                }, out _cropAspectTexts[a]);
+                _cropAspectTexts[a].fontSize = 19;
+            }
+
+            _cropZoomSlider = MakeCompactSlider(cropRt, "CropZoom", 24f, -214f, 736f, "Zoom", 1.0f, 4.0f, 1.0f, val =>
+            {
+                if (_suppressCallbacks || settingsStore == null) return;
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null) return;
+                f.cropZoom = val;
+                pictureFrameManager?.SyncVisualsFromSettings();
+                SyncFramesCropPreview(f);
+                settingsStore.NotifyChanged();
+            }, out _cropZoomValText);
+
+            _cropPanXSlider = MakeCompactSlider(cropRt, "CropPanX", 24f, -314f, 736f, "Pan Left / Right", -1.0f, 1.0f, 0.0f, val =>
+            {
+                if (_suppressCallbacks || settingsStore == null) return;
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null) return;
+                f.cropPanX = val;
+                pictureFrameManager?.SyncVisualsFromSettings();
+                SyncFramesCropPreview(f);
+                settingsStore.NotifyChanged();
+            }, out _cropPanXValText);
+
+            _cropPanYSlider = MakeCompactSlider(cropRt, "CropPanY", 24f, -414f, 736f, "Pan Up / Down", -1.0f, 1.0f, 0.0f, val =>
+            {
+                if (_suppressCallbacks || settingsStore == null) return;
+                WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
+                if (f == null) return;
+                f.cropPanY = val;
+                pictureFrameManager?.SyncVisualsFromSettings();
+                SyncFramesCropPreview(f);
+                settingsStore.NotifyChanged();
+            }, out _cropPanYValText);
+
+            _framesCropView.SetActive(false);
 
             // Phone QR view
             var qrGo = new GameObject("FramesQrView");
@@ -1435,19 +1537,37 @@ namespace CineHDMI.UI
             return card.gameObject;
         }
 
-        private void SetFramesSubView(bool showQr)
+        private void SetFramesSubView(int viewIdx)
         {
-            _framesShowQr = showQr;
-            if (_framesInspView != null) _framesInspView.SetActive(!showQr);
-            if (_framesQrView != null) _framesQrView.SetActive(showQr);
+            _framesSubView = Mathf.Clamp(viewIdx, 0, 2);
+            if (_framesInspView != null) _framesInspView.SetActive(_framesSubView == 0);
+            if (_framesCropView != null) _framesCropView.SetActive(_framesSubView == 1);
+            if (_framesQrView != null) _framesQrView.SetActive(_framesSubView == 2);
+
             if (_btnFramesViewInsp != null && _btnFramesViewInsp.targetGraphic != null)
-                _btnFramesViewInsp.targetGraphic.color = !showQr ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
+                _btnFramesViewInsp.targetGraphic.color = _framesSubView == 0 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
+            if (_btnFramesViewCrop != null && _btnFramesViewCrop.targetGraphic != null)
+                _btnFramesViewCrop.targetGraphic.color = _framesSubView == 1 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
             if (_btnFramesViewQr != null && _btnFramesViewQr.targetGraphic != null)
-                _btnFramesViewQr.targetGraphic.color = showQr ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
-            if (_txtFramesViewInsp != null) _txtFramesViewInsp.color = !showQr ? Color.white : ColTextMuted;
-            if (_txtFramesViewQr != null) _txtFramesViewQr.color = showQr ? Color.white : ColTextMuted;
+                _btnFramesViewQr.targetGraphic.color = _framesSubView == 2 ? ColAccent : new Color(0f, 0f, 0f, 0.01f);
+
+            if (_txtFramesViewInsp != null) _txtFramesViewInsp.color = _framesSubView == 0 ? Color.white : ColTextMuted;
+            if (_txtFramesViewCrop != null) _txtFramesViewCrop.color = _framesSubView == 1 ? Color.white : ColTextMuted;
+            if (_txtFramesViewQr != null) _txtFramesViewQr.color = _framesSubView == 2 ? Color.white : ColTextMuted;
             SyncFramesInspector();
             xrUiPointer?.RefreshInteractables();
+        }
+
+        private void SyncFramesCropPreview(WallPictureFrame sel)
+        {
+            if (sel == null) return;
+            PictureFrameManager.ComputeFrameGeometryAndCrop(sel, out _, out Vector4 cropST);
+            var uvRect = new Rect(cropST.z, cropST.w, cropST.x, cropST.y);
+            if (_framePreviewImg != null) _framePreviewImg.uvRect = uvRect;
+            if (_cropPreviewImg != null) _cropPreviewImg.uvRect = uvRect;
+            if (_cropZoomValText != null) _cropZoomValText.text = $"{sel.cropZoom:F2}x";
+            if (_cropPanXValText != null) _cropPanXValText.text = $"{Mathf.RoundToInt(sel.cropPanX * 100f):+0;-0;0}%";
+            if (_cropPanYValText != null) _cropPanYValText.text = $"{Mathf.RoundToInt(sel.cropPanY * 100f):+0;-0;0}%";
         }
 
         private void SyncFramesInspector()
@@ -1510,21 +1630,45 @@ namespace CineHDMI.UI
                 else _framePhotoNameText.text = sel.imageFileName;
             }
 
+            Texture2D preview = (hasSel && photoLibrary != null && !string.IsNullOrEmpty(sel.imageFileName))
+                ? photoLibrary.GetOrLoadTexture(sel.imageFileName, out _)
+                : null;
             if (_framePreviewImg != null)
             {
-                Texture2D preview = (hasSel && photoLibrary != null && !string.IsNullOrEmpty(sel.imageFileName))
-                    ? photoLibrary.GetOrLoadTexture(sel.imageFileName, out _)
-                    : null;
                 _framePreviewImg.texture = preview;
                 _framePreviewImg.color = preview != null ? Color.white : new Color(0.28f, 0.30f, 0.42f, 0.55f);
             }
+            if (_cropPreviewImg != null)
+            {
+                _cropPreviewImg.texture = preview;
+                _cropPreviewImg.color = preview != null ? Color.white : new Color(0.28f, 0.30f, 0.42f, 0.55f);
+            }
 
-            for (int st = 0; st < 4; st++)
+            for (int st = 0; st < 5; st++)
             {
                 if (_frameStyleBtns[st] == null || _frameStyleBtns[st].targetGraphic == null) continue;
                 bool activeStyle = hasSel && sel.frameStyle == st;
                 _frameStyleBtns[st].targetGraphic.color = activeStyle ? ColAccent : ColBtn;
                 xrUiPointer?.CacheBaseColor(_frameStyleBtns[st]);
+            }
+
+            for (int a = 0; a < 6; a++)
+            {
+                if (_cropAspectBtns[a] == null || _cropAspectBtns[a].targetGraphic == null) continue;
+                bool activeAspect = hasSel && sel.aspectMode == a;
+                _cropAspectBtns[a].targetGraphic.color = activeAspect ? ColAccent : ColBtn;
+                xrUiPointer?.CacheBaseColor(_cropAspectBtns[a]);
+            }
+
+            if (_cropZoomSlider != null) { _cropZoomSlider.value = hasSel ? sel.cropZoom : 1.0f; _cropZoomSlider.interactable = hasSel; }
+            if (_cropPanXSlider != null) { _cropPanXSlider.value = hasSel ? sel.cropPanX : 0.0f; _cropPanXSlider.interactable = hasSel; }
+            if (_cropPanYSlider != null) { _cropPanYSlider.value = hasSel ? sel.cropPanY : 0.0f; _cropPanYSlider.interactable = hasSel; }
+            if (hasSel) SyncFramesCropPreview(sel);
+            else
+            {
+                if (_cropZoomValText != null) _cropZoomValText.text = "—";
+                if (_cropPanXValText != null) _cropPanXValText.text = "—";
+                if (_cropPanYValText != null) _cropPanYValText.text = "—";
             }
 
             if (_frameWidthSlider != null) { _frameWidthSlider.value = hasSel ? sel.widthMeters : 0.65f; _frameWidthSlider.interactable = hasSel; }

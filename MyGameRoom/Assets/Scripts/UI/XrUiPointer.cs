@@ -44,6 +44,19 @@ namespace CineHDMI.UI
         private bool _hasActiveRay;
         private Ray _activeRay;
 
+        // Grab-and-move Settings Panel state
+        private bool _isDraggingPanel;
+        private float _panelDragDist;
+        private Vector3 _panelGrabOffset;
+        private Image _moveHandleImg;
+        private Color _moveHandleBaseColor = new Color(0.96f, 0.97f, 1.0f, 0.62f);
+
+        public void SetPanelMoveHandle(Image handleImg)
+        {
+            _moveHandleImg = handleImg;
+            if (_moveHandleImg != null) _moveHandleBaseColor = _moveHandleImg.color;
+        }
+
         public bool IsPointerOverPanel { get; private set; }
         public bool IsPointerOverBubble { get; private set; }
         public bool IsPointerOverLamp { get; private set; }
@@ -197,7 +210,42 @@ namespace CineHDMI.UI
             Vector3 hitPoint = Vector3.zero;
             bool hasHit = false;
 
-            if (panelOpen && _hasActiveRay)
+            if (!panelOpen)
+            {
+                _isDraggingPanel = false;
+                if (_moveHandleImg != null) _moveHandleImg.color = _moveHandleBaseColor;
+            }
+
+            if (_isDraggingPanel && panelOpen && _hasActiveRay)
+            {
+                if (!_selectHeldThisFrame)
+                {
+                    _isDraggingPanel = false;
+                    if (_moveHandleImg != null) _moveHandleImg.color = _moveHandleBaseColor;
+                }
+                else
+                {
+                    IsPointerOverPanel = true;
+                    hasHit = true;
+                    Vector3 desiredPos = _activeRay.GetPoint(_panelDragDist) + _panelGrabOffset;
+                    Camera cam = Camera.main;
+                    Transform ct = targetCanvas.transform;
+                    if (cam != null)
+                    {
+                        Vector3 fromCam = desiredPos - cam.transform.position;
+                        float dist = Mathf.Clamp(fromCam.magnitude, 0.45f, 2.60f);
+                        desiredPos = cam.transform.position + fromCam.normalized * dist;
+                        Vector3 flatFwd = Vector3.ProjectOnPlane(desiredPos - cam.transform.position, Vector3.up);
+                        if (flatFwd.sqrMagnitude > 0.001f)
+                        {
+                            ct.rotation = Quaternion.Slerp(ct.rotation, Quaternion.LookRotation(flatFwd.normalized, Vector3.up), 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
+                        }
+                    }
+                    ct.position = Vector3.Lerp(ct.position, desiredPos, 1f - Mathf.Exp(-16f * Time.unscaledDeltaTime));
+                    hitPoint = _activeRay.GetPoint(_panelDragDist);
+                }
+            }
+            else if (panelOpen && _hasActiveRay)
             {
                 Plane plane = new Plane(-panelRect.forward, panelRect.position);
                 if (plane.Raycast(_activeRay, out float enter) && enter > 0.05f && enter < MaxRayLength)
@@ -205,27 +253,50 @@ namespace CineHDMI.UI
                     Vector3 worldHit = _activeRay.GetPoint(enter);
                     Vector3 localHit = panelRect.InverseTransformPoint(worldHit);
 
-                    if (panelRect.rect.Contains(new Vector2(localHit.x, localHit.y)) || _draggingSlider != null)
+                    Rect pr = panelRect.rect;
+                    bool onBottomHandle = localHit.y < pr.yMin && localHit.y >= pr.yMin - 110f && Mathf.Abs(localHit.x) <= 270f;
+                    bool onHeaderStrip = pr.Contains(new Vector2(localHit.x, localHit.y)) && localHit.y >= pr.yMax - 140f;
+
+                    if (pr.Contains(new Vector2(localHit.x, localHit.y)) || onBottomHandle || _draggingSlider != null)
                     {
                         IsPointerOverPanel = true;
                         hitPoint = worldHit;
                         hasHit = true;
                         UpdatePanelInteraction(worldHit);
+
+                        if (_moveHandleImg != null)
+                        {
+                            _moveHandleImg.color = onBottomHandle
+                                ? new Color(0.70f, 0.54f, 0.98f, 0.95f)
+                                : _moveHandleBaseColor;
+                        }
+
+                        if (_selectDownThisFrame && _hovered == null && _draggingSlider == null && (onBottomHandle || onHeaderStrip))
+                        {
+                            _isDraggingPanel = true;
+                            _panelDragDist = Mathf.Clamp(enter, 0.45f, 2.60f);
+                            _panelGrabOffset = targetCanvas.transform.position - worldHit;
+                            if (_moveHandleImg != null)
+                                _moveHandleImg.color = new Color(0.42f, 0.88f, 0.56f, 0.98f);
+                        }
                     }
                     else
                     {
                         ClearHover();
+                        if (_moveHandleImg != null) _moveHandleImg.color = _moveHandleBaseColor;
                     }
                 }
                 else
                 {
                     ClearHover();
+                    if (_moveHandleImg != null) _moveHandleImg.color = _moveHandleBaseColor;
                 }
             }
             else
             {
                 ClearHover();
                 _draggingSlider = null;
+                if (_moveHandleImg != null) _moveHandleImg.color = _moveHandleBaseColor;
             }
 
             if (!_selectHeldThisFrame)

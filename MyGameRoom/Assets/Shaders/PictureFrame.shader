@@ -3,6 +3,7 @@ Shader "MyGameRoom/PictureFrame"
     Properties
     {
         _MainTex ("Photo Texture", 2D) = "white" {}
+        _CropST ("Crop Scale/Offset", Vector) = (1, 1, 0, 0)
         _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
         _AmbientSpillColor ("Room Light Spill", Color) = (0, 0, 0, 1)
         _AmbilightGlow ("Ambilight Spill Amount", Range(0, 1)) = 0.55
@@ -36,6 +37,7 @@ Shader "MyGameRoom/PictureFrame"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
+                float4 _CropST;
                 half4 _BaseColor;
                 half4 _AmbientSpillColor;
                 half _AmbilightGlow;
@@ -69,7 +71,7 @@ Shader "MyGameRoom/PictureFrame"
                 VertexPositionInputs posInputs = GetVertexPositionInputs(input.positionOS.xyz);
                 output.positionCS = posInputs.positionCS;
                 output.positionWS = posInputs.positionWS;
-                output.uv = TRANSFORM_TEX(input.uv, _MainTex);
+                output.uv = input.uv * _CropST.xy + _CropST.zw;
                 return output;
             }
 

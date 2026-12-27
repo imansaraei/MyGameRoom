@@ -21,6 +21,7 @@ namespace CineHDMI.Frames
         private const float FrameThickness = 0.022f;
 
         private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
+        private static readonly int CropSTId = Shader.PropertyToID("_CropST");
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
         private static readonly int AmbientSpillId = Shader.PropertyToID("_AmbientSpillColor");
         private static readonly int AmbilightGlowId = Shader.PropertyToID("_AmbilightGlow");
@@ -176,7 +177,49 @@ namespace CineHDMI.Frames
             return null;
         }
 
-        public WallPictureFrame AddFrame(int style = 1)
+        /// <summary>
+        /// Computes cover-fit display aspect ratio and UV crop transform (scale.xy, offset.zw)
+        /// so cropping or switching aspect ratios never stretches the photo.
+        /// </summary>
+        public static void ComputeFrameGeometryAndCrop(WallPictureFrame frame, out float displayAspect, out Vector4 cropST)
+        {
+            float photoAspect = frame != null ? Mathf.Clamp(frame.aspectRatio, 0.35f, 3.0f) : 1.333f;
+            int mode = frame != null ? frame.aspectMode : 0;
+            switch (mode)
+            {
+                case 1: displayAspect = 1.0f; break;         // 1:1
+                case 2: displayAspect = 4f / 3f; break;      // 4:3
+                case 3: displayAspect = 16f / 9f; break;     // 16:9
+                case 4: displayAspect = 3f / 4f; break;      // 3:4
+                case 5: displayAspect = 9f / 16f; break;     // 9:16
+                default: displayAspect = photoAspect; break; // Auto
+            }
+
+            float baseScaleX, baseScaleY;
+            if (photoAspect > displayAspect)
+            {
+                baseScaleX = displayAspect / photoAspect;
+                baseScaleY = 1f;
+            }
+            else
+            {
+                baseScaleX = 1f;
+                baseScaleY = photoAspect / displayAspect;
+            }
+
+            float zoom = frame != null ? Mathf.Clamp(frame.cropZoom, 1.0f, 4.0f) : 1.0f;
+            float scaleX = baseScaleX / zoom;
+            float scaleY = baseScaleY / zoom;
+            float maxOffX = (1f - scaleX) * 0.5f;
+            float maxOffY = (1f - scaleY) * 0.5f;
+            float panX = frame != null ? Mathf.Clamp(frame.cropPanX, -1f, 1f) : 0f;
+            float panY = frame != null ? Mathf.Clamp(frame.cropPanY, -1f, 1f) : 0f;
+            float offX = maxOffX + panX * maxOffX;
+            float offY = maxOffY + panY * maxOffY;
+            cropST = new Vector4(scaleX, scaleY, offX, offY);
+        }
+
+        public WallPictureFrame AddFrame(int style = 0)
         {
             if (settingsStore == null) return null;
             List<WallPictureFrame> list = settingsStore.Current.pictureFrames;
@@ -211,7 +254,7 @@ namespace CineHDMI.Frames
                 id = Guid.NewGuid().ToString("N").Substring(0, 10),
                 label = $"Frame {list.Count + 1}",
                 imageFileName = initialPhoto,
-                frameStyle = Mathf.Clamp(style, 0, 3),
+                frameStyle = Mathf.Clamp(style, 0, 4),
                 widthMeters = 0.65f,
                 aspectRatio = aspect,
                 ambilightGlow = 0.55f,
@@ -394,11 +437,39 @@ namespace CineHDMI.Frames
                 }
             }
 
+            ComputeFrameGeometryAndCrop(frame, out float displayAspect, out Vector4 cropST);
             float w = frame.widthMeters;
-            float h = w / Mathf.Max(0.35f, aspect);
-            float matPad = frame.frameStyle == 3 ? Mathf.Clamp(w * 0.08f, 0.03f, 0.08f) : 0f; // Gallery White inner mat
-            float molding = frame.frameStyle == 0 ? 0.006f : Mathf.Clamp(w * 0.042f, 0.018f, 0.045f);
-            float depth = frame.frameStyle == 0 ? 0.012f : FrameThickness;
+            float h = w / Mathf.Max(0.35f, displayAspect);
+            bool borderless = frame.frameStyle == 0;
+
+            rt.photoMpb.SetTexture(MainTexId, photoTex);
+            rt.photoMpb.SetVector(CropSTId, cropST);
+            rt.photoMpb.SetColor(BaseColorId, Color.white);
+            rt.photoMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
+            rt.photoRenderer.SetPropertyBlock(rt.photoMpb);
+
+            if (borderless)
+            {
+                // Flush zero-bezel print mounted directly against the wall
+                rt.photoRenderer.transform.localPosition = new Vector3(0f, 0f, -0.002f);
+                rt.photoRenderer.transform.localScale = new Vector3(w, h, 1f);
+                rt.matBack.gameObject.SetActive(false);
+                rt.borderTop.gameObject.SetActive(false);
+                rt.borderBottom.gameObject.SetActive(false);
+                rt.borderLeft.gameObject.SetActive(false);
+                rt.borderRight.gameObject.SetActive(false);
+                return;
+            }
+
+            rt.matBack.gameObject.SetActive(true);
+            rt.borderTop.gameObject.SetActive(true);
+            rt.borderBottom.gameObject.SetActive(true);
+            rt.borderLeft.gameObject.SetActive(true);
+            rt.borderRight.gameObject.SetActive(true);
+
+            float matPad = frame.frameStyle == 4 ? Mathf.Clamp(w * 0.08f, 0.03f, 0.08f) : 0f; // Gallery White inner mat
+            float molding = frame.frameStyle == 1 ? 0.006f : Mathf.Clamp(w * 0.042f, 0.018f, 0.045f);
+            float depth = frame.frameStyle == 1 ? 0.012f : FrameThickness;
 
             float outerW = w + matPad * 2f;
             float outerH = h + matPad * 2f;
@@ -406,26 +477,23 @@ namespace CineHDMI.Frames
             // Photo sits slightly in front (-Z) of the backing plate
             rt.photoRenderer.transform.localPosition = new Vector3(0f, 0f, -depth - 0.0015f);
             rt.photoRenderer.transform.localScale = new Vector3(w, h, 1f);
-            rt.photoMpb.SetTexture(MainTexId, photoTex);
-            rt.photoMpb.SetColor(BaseColorId, Color.white);
-            rt.photoMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
-            rt.photoRenderer.SetPropertyBlock(rt.photoMpb);
 
-            // Backing plate (also acts as the white gallery mat when frameStyle == 3)
+            // Backing plate (also acts as the white gallery mat when frameStyle == 4)
             rt.matBack.transform.localPosition = new Vector3(0f, 0f, -depth * 0.5f);
             rt.matBack.transform.localScale = new Vector3(outerW, outerH, depth);
 
             Color borderCol;
             switch (frame.frameStyle)
             {
-                case 0: borderCol = new Color(0.76f, 0.80f, 0.86f, 1f); break; // Glass slim rim
-                case 1: borderCol = new Color(0.10f, 0.11f, 0.13f, 1f); break; // Matte Black
-                case 2: borderCol = new Color(0.56f, 0.39f, 0.24f, 1f); break; // Warm Oak
+                case 1: borderCol = new Color(0.76f, 0.80f, 0.86f, 1f); break; // Glass slim rim
+                case 2: borderCol = new Color(0.10f, 0.11f, 0.13f, 1f); break; // Matte Black
+                case 3: borderCol = new Color(0.56f, 0.39f, 0.24f, 1f); break; // Warm Oak
                 default: borderCol = new Color(0.92f, 0.91f, 0.89f, 1f); break; // Gallery White
             }
 
             rt.borderMpb.SetTexture(MainTexId, _whiteTex);
-            rt.borderMpb.SetColor(BaseColorId, frame.frameStyle == 3 ? new Color(0.95f, 0.94f, 0.91f, 1f) : borderCol);
+            rt.borderMpb.SetVector(CropSTId, new Vector4(1f, 1f, 0f, 0f));
+            rt.borderMpb.SetColor(BaseColorId, frame.frameStyle == 4 ? new Color(0.95f, 0.94f, 0.91f, 1f) : borderCol);
             rt.borderMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
             rt.matBack.SetPropertyBlock(rt.borderMpb);
 
@@ -562,8 +630,9 @@ namespace CineHDMI.Frames
                 if (!plane.Raycast(ray, out float enter) || enter <= 0.05f || enter > 10f || enter >= bestT) continue;
                 Vector3 wp = ray.GetPoint(enter);
                 Vector3 lp = rt.root.InverseTransformPoint(wp);
+                ComputeFrameGeometryAndCrop(frame, out float dispAspect, out _);
                 float hw = frame.widthMeters * 0.54f;
-                float hh = (frame.widthMeters / Mathf.Max(0.35f, frame.aspectRatio)) * 0.54f;
+                float hh = (frame.widthMeters / Mathf.Max(0.35f, dispAspect)) * 0.54f;
                 if (Mathf.Abs(lp.x) <= hw && Mathf.Abs(lp.y) <= hh)
                 {
                     bestT = enter;

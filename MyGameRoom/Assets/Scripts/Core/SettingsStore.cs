@@ -93,7 +93,11 @@ namespace CineHDMI.Core
         public string id = string.Empty;
         public string label = "Frame 1";
         public string imageFileName = string.Empty;
-        public int frameStyle = 0; // 0=Glass, 1=Matte Black, 2=Warm Oak, 3=Gallery White
+        public int frameStyle = 0; // 0=Borderless, 1=Glass, 2=Black, 3=Oak, 4=Gallery
+        public int aspectMode = 0; // 0=Auto, 1=1:1, 2=4:3, 3=16:9, 4=3:4, 5=9:16
+        public float cropZoom = 1.0f;
+        public float cropPanX = 0.0f;
+        public float cropPanY = 0.0f;
         public float widthMeters = 0.65f;
         public float aspectRatio = 1.333f;
         public float posX;
@@ -127,7 +131,11 @@ namespace CineHDMI.Core
 
         public void Clamp()
         {
-            frameStyle = Mathf.Clamp(frameStyle, 0, 3);
+            frameStyle = Mathf.Clamp(frameStyle, 0, 4);
+            aspectMode = Mathf.Clamp(aspectMode, 0, 5);
+            cropZoom = Mathf.Clamp(cropZoom, 1.0f, 4.0f);
+            cropPanX = Mathf.Clamp(cropPanX, -1.0f, 1.0f);
+            cropPanY = Mathf.Clamp(cropPanY, -1.0f, 1.0f);
             widthMeters = Mathf.Clamp(widthMeters, 0.25f, 2.40f);
             aspectRatio = Mathf.Clamp(aspectRatio, 0.40f, 2.80f);
             ambilightGlow = Mathf.Clamp01(ambilightGlow);
