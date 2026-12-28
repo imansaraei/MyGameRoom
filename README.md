@@ -62,6 +62,31 @@ When prompted on first launch, tap **Allow** for:
 
 ---
 
+## Upcoming Roadmap (`My Cave`)
+
+Planned for the next major release — current **`v2.0.2`** remains frozen and stable while these are scoped:
+
+### Core Media & Rebrand
+- **DLNA & Local Headset Movie Playback (`F-001`):** Browse and stream movies from local LAN DLNA servers or Quest storage with playback controls and seamless source switching alongside HDMI.
+- **In-App Web Browser Feasibility (`F-002`):** Explore embedding an interactive web browser mode inside the unified main screen.
+- **Rebrand to *My Cave* (`F-007`):** Evolve the app name from *My Game Room* to *My Cave* across launcher, UI, and docs while keeping save compatibility.
+
+### Spatial Glass & Lighting
+- **Slimmer 1.0 cm Glass (`F-013`):** Cut display and Glass picture frame thickness in half (`2.0 cm` → `1.0 cm`) with proportional micro-bevels and clean wall clearance.
+- **Apple-Style Glass Menu & Control Orbs (`F-005`, `F-006`):** Upgrade menus to frosted refractive glass with specular rim lighting and replace the grab bar with floating **Resize**, **Move**, and **Close** orbs.
+- **Color-Synced Glass Fixtures (`F-008`) & Modular Light Sticks (`F-014`):** Tint **Orb**, **Light Stick**, and **Wall Puck** glass bodies to match their live emitted colors; remove Bulbs and introduce fixed-length `2.0 cm`-thick **Light Sticks** that snap together end-to-end.
+
+### Wall Widgets & Slideshow Controls
+- **Spatial Room Widgets System (`F-010`):** Generalize wall frames into modular widgets starting with **Photo/Slideshow Frame**, **Clock**, and live **Battery** widgets.
+- **Direct Frame Selection & Floating Orbs (`F-004`):** Point to any wall frame/widget to reveal **Move**, **Snap to Another Wall**, **Distance from Wall**, and red-hover **Deselect (`X`)** orbs.
+- **Per-Photo Slideshow Controls (`F-003`) & Painting Filter (`F-011`):** Independent zoom, X/Y position, and filter settings per photo inside each slideshow, plus a lightweight GPU Kuwahara painting shader.
+
+### Reliability & Onboarding
+- **Automatic Room & Frame Recalibration (`F-012`):** Anchor wall frames and widgets relative to MRUK wall UUIDs so they automatically stay locked after Quest reboots or app relaunches, plus a one-tap **Recalibrate Room** button.
+- **Interactive Onboarding (`F-009`):** Guided, learn-by-doing walkthrough covering screen placement, Ambilight, gestures/shortcuts, and wall frames/widgets.
+
+---
+
 ## Building from Source
 - **Engine:** Unity `6000.0.85f2` (URP, Vulkan, OpenXR Single Pass Instanced + SRP Foveation)
 - **SDKs:** Meta XR Core & MRUK (`210.0.0`)
