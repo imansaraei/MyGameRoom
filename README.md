@@ -82,7 +82,8 @@ Planned for the next major release — current **`v2.0.2`** remains frozen and s
 - **Direct Contextual Controls & Selection-Only Orbs (`F-004`, `F-015`):** Click/pinch any **Frame**, **Ambilight Orb / Light Stick / Wall Puck**, **Clock**, or **Battery** widget to reveal its floating action orbs (**Move**, **Snap to Wall**, **Distance from Wall**, **Resize**, and red-hover **Deselect `X`**) plus all of its item-specific controls right on the object (also synced with the main menu). **Only the main cinema screen** keeps permanent orbs underneath it—widgets and lights show orbs only while selected.
 - **Per-Photo Slideshow Controls (`F-003`) & Painting Filter (`F-011`):** Independent zoom, X/Y position, and filter settings per photo inside each slideshow, plus a lightweight GPU Kuwahara painting shader.
 
-### Reliability & Onboarding
+### Reliability, Power & Onboarding
+- **Real-Time Power Panel & Tier 1 Toggles (`F-017`):** Always-on **GPU YUY2→RGB upload** (no Tier 2 visual compromises), plus a dedicated Power Panel with individual toggles and short explanations for **Refresh Rate (`120/90/72 Hz`)**, **Auto GPU Clocks**, **Peripheral Foveation**, and **Lightweight Screen Shader**—paired with live Quest battery %, real-time charging/draining wattage, and estimated remaining playtime that responds as you toggle settings.
 - **Automatic Room & Frame Recalibration (`F-012`):** Anchor wall frames and widgets relative to MRUK wall UUIDs so they automatically stay locked after Quest reboots or app relaunches, plus a one-tap **Recalibrate Room** button.
 - **Interactive Onboarding (`F-009`):** Guided, learn-by-doing walkthrough covering screen placement, Ambilight, gestures/shortcuts, and wall frames/widgets.
 
