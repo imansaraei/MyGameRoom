@@ -75,6 +75,7 @@ Planned for the next major release — current **`v2.0.2`** remains frozen and s
 - **Slimmer 1.0 cm Glass (`F-013`):** Cut display and Glass picture frame thickness in half (`2.0 cm` → `1.0 cm`) with proportional micro-bevels and clean wall clearance.
 - **Apple-Style Glass Menu & Control Orbs (`F-005`, `F-006`):** Upgrade menus to frosted refractive glass with specular rim lighting and replace the grab bar with floating **Resize**, **Move**, and **Close** orbs.
 - **Color-Synced Glass Fixtures (`F-008`) & Modular Light Sticks (`F-014`):** Tint **Orb**, **Light Stick**, and **Wall Puck** glass bodies to match their live emitted colors; remove Bulbs and introduce fixed-length `2.0 cm`-thick **Light Sticks** that can sit **horizontally or vertically** (lying flat or standing upright on the floor, or mounted on walls/desks/ceilings) and snap together end-to-end.
+- **Dynamic 4-Default Screen-Edge Ambilight Points (`F-016`):** Replace the fixed 10 zones with **4 lighter defaults** (`TL`, `TR`, `BL`, `BR`) to cut GPU/battery load, and let users add, place anywhere along the screen edge (flat or curved), customize, and remove invisible edge sampling points from the menu.
 
 ### Wall Widgets & Slideshow Controls
 - **Spatial Room Widgets System (`F-010`):** Generalize wall frames into modular widgets starting with **Photo/Slideshow Frame**, **Clock**, and live **Battery** widgets.
