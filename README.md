@@ -78,7 +78,7 @@ Planned for the next major release — current **`v2.0.2`** remains frozen and s
 
 ### Wall Widgets & Slideshow Controls
 - **Spatial Room Widgets System (`F-010`):** Generalize wall frames into modular widgets starting with **Photo/Slideshow Frame**, **Clock**, and live **Battery** widgets.
-- **Direct Frame Selection & Floating Orbs (`F-004`):** Point to any wall frame/widget to reveal **Move**, **Snap to Another Wall**, **Distance from Wall**, and red-hover **Deselect (`X`)** orbs.
+- **Direct Contextual Controls & Selection-Only Orbs (`F-004`, `F-015`):** Click/pinch any **Frame**, **Ambilight Orb / Light Stick / Wall Puck**, **Clock**, or **Battery** widget to reveal its floating action orbs (**Move**, **Snap to Wall**, **Distance from Wall**, **Resize**, and red-hover **Deselect `X`**) plus all of its item-specific controls right on the object (also synced with the main menu). **Only the main cinema screen** keeps permanent orbs underneath it—widgets and lights show orbs only while selected.
 - **Per-Photo Slideshow Controls (`F-003`) & Painting Filter (`F-011`):** Independent zoom, X/Y position, and filter settings per photo inside each slideshow, plus a lightweight GPU Kuwahara painting shader.
 
 ### Reliability & Onboarding
