@@ -1,52 +1,48 @@
-# My Game Room (`v2.0.2`)
+# My Cave (`v3.0.0`)
 
-A free, open-source standalone **Meta Quest 3 / 3S** Mixed Reality app that turns your living room into a responsive PlayStation / HDMI cinema & interactive lighted space — built on the zero-extra-copy Vulkan foundation of [CineHDMI](https://github.com/imansaraei/CineHDMI).
+A free, open-source standalone **Meta Quest 3 / 3S** Mixed Reality space for **1080p60 PlayStation / HDMI gaming**, **local & DLNA movies**, **free built-in web browsing**, **real-room Ambilight**, **modular 60 cm Light Sticks**, **wall picture frames**, and **spatial room widgets** — built on the zero-extra-copy Vulkan foundation of [CineHDMI](https://github.com/imansaraei/CineHDMI).
 
-> **Download & Install (Quest 3 / 3S):** [**Download `MyGameRoom-v2.0.2.apk` (Latest Release)**](https://github.com/imansaraei/MyGameRoom/releases/latest)
-> Installs side-by-side (`com.mygameroom.app`) alongside CineHDMI.
+> **Seamless Upgrade (`com.mygameroom.app`):** Installs cleanly in place over *My Game Room* `v2.0.2` so all saved wall frames, photos, playlists, and room poses carry over automatically while the visible app name updates to **My Cave**.
 
 ---
 
-## What It Does
+## What's New in `v3.0.0` (All 17 Backlog Features `F-001`–`F-017`)
 
-- **1080p60 HDMI Cinema Screen (`Vulkan` Zero-Extra-Copy + 48 kHz Audio):** Connect a PlayStation, PC, Nintendo Switch, or any HDMI device through a standard **USB 3.0 UVC/UAC HDMI capture card** into your Quest 3 USB-C port. Displays on a frameless **2.0 cm rounded optical glass** panel (flat or curved) locked at 90 FPS.
-- **Toggleable Real-World Depth Occlusion:** Switch live between **Off**, **Hard**, and **Soft** occlusion (with optional **Hand Removal** and **Depth Bias** tuning) so your hands, controller, and people walking past naturally appear in front of the screen.
-- **Unified 24-Light Ambilight & Room Orbs Engine:** Projects live screen colors onto your scanned real walls, ceiling, and floor using **10 screen-edge zones** plus up to **14 placeable Orbs, Bulbs, or Wall Pucks**. Link any lamp to **any exact spot** on the screen (with a live curved Bezier preview) or set a fixed mood color, and tune **Throw Distance**, **Glow Intensity**, and **Smoothing** individually per light.
-- **Hangable Wall Picture Frames & Per-Frame Slideshows:** Hang up to **12 resizable wall frames** on any scanned wall in **5 styles** — **Borderless** (flush zero-bezel print), **2.0 cm Rounded Glass** (matching the screen), **Matte Black**, **Warm Oak** (procedural wood grain), and **Gallery White** (with inner mat).
-  - **Built-in Wi-Fi Phone Uploader (QR Code):** Open **Frames → Phone QR**, turn on Wi-Fi Upload, and scan with your phone on the same Wi-Fi (supports JPG, PNG, WebP, and iPhone HEIC — no app or cloud login required).
-  - **Per-Frame Slideshow Picker:** Choose which exact photos belong to each frame's slideshow (`Frames → Slideshow` / `Pick`) with customizable timers (`5s / 15s / 30s / 60s / 5m`) while keeping frame aspect ratio, size, zoom, pan, and filter locked.
-  - **Live Non-Destructive Crop, Wall Distance & 8 GPU Photo Filters:** Adjust aspect ratio, zoom, pan, wall distance (`-5 cm` to `+30 cm`), Ambilight spill reflection, and 8 live GPU filters (`Original`, `Vivid`, `Warm`, `Cool`, `Mono`, `Sepia`, `Duotone`, `Film Fade`).
-- **Hands-First Fluid Glass Controls:** Pinch 6 small floating glass bubbles below the screen to resize, rotate, push/pull, move, snap to a wall, or open the **grab-and-move** Settings Panel.
+### Core Media Hub & Rebrand
+- **HDMI Capture + Local & DLNA Movies (`F-001`):** Switch seamlessly in **Menu → Sources** between live USB 3.0 HDMI capture (`GPU YUY2 → RGB`), local headset videos (`MediaStore.Video` + `/Movies` + `/Download`), and LAN **DLNA (UPnP/SSDP)** media servers with play/pause, seek (`±10s`), mute, and audio track cycling.
+- **Free Built-In Android WebView Browser (`F-002`):** Offscreen `1280×720` browser projected directly onto your main glass screen with bookmarks, URL keyboard, ray-click links, and thumbstick scrolling. Pauses completely when inactive so gaming stays zero-overhead.
+- **Rebranded to *My Cave* (`F-007`):** Updated launcher title, menu, uploader page, and docs while keeping package ID `com.mygameroom.app` and `mygameroom_settings.json` for seamless upgrades.
+
+### Spatial Glass, Ambilight & Modular Light Sticks
+- **Slimmer 1.0 cm Glass (`F-013`):** Halved glass slab thickness (`2.0 cm` → **`1.0 cm`**, bevel `2.5 mm` → **`1.5 mm`**) across the main Cinema Screen (flat & curved), Glass picture frames, and the Settings Menu backplate.
+- **Apple visionOS Frosted Glass Menu + Control Orbs (`F-005`, `F-006`):** Refreshed frosted glass shader with balanced readability scrim and crisp bevel glints, plus a floating **Resize | Move | red-hover Close `X`** orb bar underneath the menu (replacing the old bottom drag handle).
+- **Color-Synced Glass Fixtures (`F-008`) & Modular Light Sticks (`F-014`):** Saturated glowing glass shader keeps Orbs, Light Sticks, and Wall Pucks richly matching their emitted color without blowing out to white. Legacy Bulbs are replaced by fixed-length **`60 cm × 2.0 cm` Light Sticks** that sit **horizontally or vertically** anywhere in your room and snap together end-to-end magnetically.
+- **Dynamic 4-Default Screen-Edge Ambilight Points (`F-016`):** Starts with **4 lightweight defaults** (`Top-Left`, `Top-Right`, `Bottom-Right`, `Bottom-Left`) and lets you add/remove/toggle invisible screen-edge points up to 24 total lights across **4 static unrolled shader tiers (`4 / 8 / 14 / 24`)**.
+
+### Wall Widgets, Selection-Only Orbs & Frames
+- **Spatial Room Widgets System (`F-010`):** Add hangable **1.0 cm frosted-glass Clock** (`12h/24h`, date) and **Battery** (headset %, wattage/playtime, L/R controller readout) widgets alongside up to 12 wall Picture Frames.
+- **Direct Contextual Controls & Selection-Only Orbs (`F-004`, `F-015`):** **Only the main Cinema Screen keeps permanent orbs underneath it.** Click/pinch any **Frame**, **Light (Orb / Stick / Puck)**, **Clock**, or **Battery** widget to reveal its floating action orbs (**Prev/Next**, **Resize**, **Move**, **Snap to Wall**, **Wall Distance**, **More Options**, and red-hover **Deselect `X`**).
+- **Per-Photo Slideshow Controls (`F-003`) & Painting Filter (`F-011`):** Store independent zoom, pan X/Y, and filter choices per photo inside each frame's slideshow, plus a new **Painting** GPU Kuwahara filter (`9` filters total).
+
+### Power Panel, Recalibration & Onboarding
+- **Real-Time Power Panel & Tier 1 Toggles (`F-017`):** Always-on **GPU YUY2 → RGB upload** (half memory bandwidth, zero CPU color conversion; no Tier 2 feature cuts, no preset profiles). Dedicated **Menu → Power** tab displays live `BatteryManager` wattage, charge/drain state, and estimated remaining playtime alongside 4 individual toggles: **Refresh Rate (`72 / 90 / 120 Hz`)**, **Auto GPU Clocks**, **Higher Peripheral Foveation**, and **Lightweight Screen Shader**.
+- **Automatic Room & Frame Recalibration (`F-012`):** Anchors wall-mounted frames, widgets, lights, and screen to MRUK wall anchor UUIDs + local wall XY coordinates so they automatically stay locked after Quest reboots or app relaunches (plus a one-tap **Recalibrate Room** button in the footer and automatic migration of legacy `v2.0.2` world-space frames).
+- **Interactive Onboarding (`F-009`):** Guided 4-step learn-by-doing walkthrough (Screen Placement, Ambilight, Gestures/Shortcuts, Widgets & Frames) with skippable UI, procedural chime, and **Guide Tour** replay button in the footer.
 
 ---
 
 ## How to Install on Meta Quest 3 / 3S
 
 ### What You Need
-1. **Meta Quest 3 or 3S** with **Space Setup** scanned (Settings → Environment Setup → Space Setup) so Ambilight and wall-snapping know your walls.
-2. **USB 3.0 UVC/UAC HDMI Capture Card** (USB-C or USB-A with a USB-C adapter) plugged into the Quest 3.
-3. **HDMI Source (PlayStation / Console / PC):** On PlayStation, disable **HDCP** first (**Settings → System → HDMI → Enable HDCP → Off**).
+1. **Meta Quest 3 or 3S** with **Space Setup** scanned (**Settings → Environment Setup → Space Setup**) so Ambilight, wall-snapping, and auto-recalibration know your walls.
+2. **USB 3.0 UVC/UAC HDMI Capture Card** (for HDMI console/PC capture mode).
+3. **HDMI Source:** On PlayStation, disable **HDCP** first (**Settings → System → HDMI → Enable HDCP → Off**).
 
-### Option A — Install with SideQuest (Recommended)
-1. Download **`MyGameRoom-v2.0.2.apk`** from the [**Latest Release**](https://github.com/imansaraei/MyGameRoom/releases/latest).
-2. Connect your Quest 3 to your PC or phone with [SideQuest](https://sidequestvr.com/) (Developer Mode enabled).
-3. Click **Install APK file from folder** and select `MyGameRoom-v2.0.2.apk`.
-4. Put on your Quest 3, open **App Library → Filter (top right) → Unknown Sources**, and launch **My Game Room**.
-
-### Option B — Install via ADB (Command Line)
+### Install via ADB or SideQuest
 ```bash
-adb install -r MyGameRoom-v2.0.2.apk
+adb install -r MyCave-v3.0.0.apk
 ```
-
-### Option C — Install Directly Inside the Headset
-1. Open the Quest Browser and download **`MyGameRoom-v2.0.2.apk`** from [**Releases**](https://github.com/imansaraei/MyGameRoom/releases/latest).
-2. Open any sideloaded Quest file manager (such as **Lightning Launcher** / **AnExplorer** / **Mobile VR Station**), navigate to `Downloads`, and tap `MyGameRoom-v2.0.2.apk` to install.
-
-### First Launch Permissions
-When prompted on first launch, tap **Allow** for:
-- **Connected cameras** (`horizonos.permission.USB_CAMERA`) — required by Horizon OS for external USB capture cards.
-- **Spatial / Scene data** — required for MRUK Ambilight wall relighting, depth occlusion, and snapping frames/screen to walls.
-- **USB capture card access** — tap **OK** when your capture card is plugged in.
+Or drag **`MyCave-v3.0.0.apk`** into [SideQuest](https://sidequestvr.com/) (**Developer Mode** enabled). Launch **My Cave** from **App Library → Unknown Sources**.
 
 ---
 
@@ -54,45 +50,20 @@ When prompted on first launch, tap **Allow** for:
 
 | Action | Hand Tracking | Touch Controller |
 |---|---|---|
-| **Open / Close Settings Panel** | Left hand **Middle-finger pinch** (`0.25 s` hold) | Right **`B`** or Left **`Y`** |
+| **Open / Close Settings Menu** | Left hand **Middle-finger pinch** (`0.25 s` hold) | Right **`B`** or Left **`Y`** |
 | **Toggle Hand Pointer ON / OFF** | Right hand **Middle-finger pinch** (`0.55 s` hold) | — |
-| **Select / Pinch UI & Bubbles** | Index-finger pinch | Right or Left **Index Trigger** |
-| **Move Settings Panel** | Pinch & drag the bottom pill handle or top header strip | Trigger & drag bottom pill handle |
-| **Confirm / Cancel Wall Snap or Placement** | Index pinch to confirm | **`A`** confirm / **`B`** cancel |
-
----
-
-## Upcoming Roadmap (`My Cave`)
-
-Planned for the next major release — current **`v2.0.2`** remains frozen and stable while these are scoped:
-
-### Core Media & Rebrand
-- **DLNA & Local Headset Movie Playback (`F-001`):** Browse and stream movies from local LAN DLNA servers or Quest storage with playback controls and seamless source switching alongside HDMI.
-- **In-App Web Browser Feasibility (`F-002`):** Explore embedding an interactive web browser mode inside the unified main screen.
-- **Rebrand to *My Cave* (`F-007`):** Evolve the app name from *My Game Room* to *My Cave* across launcher, UI, and docs while keeping save compatibility.
-
-### Spatial Glass & Lighting
-- **Slimmer 1.0 cm Glass (`F-013`):** Cut display and Glass picture frame thickness in half (`2.0 cm` → `1.0 cm`) with proportional micro-bevels and clean wall clearance.
-- **Apple-Style Glass Menu & Control Orbs (`F-005`, `F-006`):** Upgrade menus to frosted refractive glass with specular rim lighting and replace the grab bar with floating **Resize**, **Move**, and **Close** orbs.
-- **Color-Synced Glass Fixtures (`F-008`) & Modular Light Sticks (`F-014`):** Tint **Orb**, **Light Stick**, and **Wall Puck** glass bodies to match their live emitted colors; remove Bulbs and introduce fixed-length `2.0 cm`-thick **Light Sticks** that can sit **horizontally or vertically** (lying flat or standing upright on the floor, or mounted on walls/desks/ceilings) and snap together end-to-end.
-- **Dynamic 4-Default Screen-Edge Ambilight Points (`F-016`):** Replace the fixed 10 zones with **4 lighter defaults** (`TL`, `TR`, `BL`, `BR`) to cut GPU/battery load, and let users add, place anywhere along the screen edge (flat or curved), customize, and remove invisible edge sampling points from the menu.
-
-### Wall Widgets & Slideshow Controls
-- **Spatial Room Widgets System (`F-010`):** Generalize wall frames into modular widgets starting with **Photo/Slideshow Frame**, **Clock**, and live **Battery** widgets.
-- **Direct Contextual Controls & Selection-Only Orbs (`F-004`, `F-015`):** Click/pinch any **Frame**, **Ambilight Orb / Light Stick / Wall Puck**, **Clock**, or **Battery** widget to reveal its floating action orbs (**Move**, **Snap to Wall**, **Distance from Wall**, **Resize**, and red-hover **Deselect `X`**) plus all of its item-specific controls right on the object (also synced with the main menu). **Only the main cinema screen** keeps permanent orbs underneath it—widgets and lights show orbs only while selected.
-- **Per-Photo Slideshow Controls (`F-003`) & Painting Filter (`F-011`):** Independent zoom, X/Y position, and filter settings per photo inside each slideshow, plus a lightweight GPU Kuwahara painting shader.
-
-### Reliability, Power & Onboarding
-- **Real-Time Power Panel & Tier 1 Toggles (`F-017`):** Always-on **GPU YUY2→RGB upload** (no Tier 2 visual compromises), plus a dedicated Power Panel with individual toggles and short explanations for **Refresh Rate (`120/90/72 Hz`)**, **Auto GPU Clocks**, **Peripheral Foveation**, and **Lightweight Screen Shader**—paired with live Quest battery %, real-time charging/draining wattage, and estimated remaining playtime that responds as you toggle settings.
-- **Automatic Room & Frame Recalibration (`F-012`):** Anchor wall frames and widgets relative to MRUK wall UUIDs so they automatically stay locked after Quest reboots or app relaunches, plus a one-tap **Recalibrate Room** button.
-- **Interactive Onboarding (`F-009`):** Guided, learn-by-doing walkthrough covering screen placement, Ambilight, gestures/shortcuts, and wall frames/widgets.
+| **Select UI, Widgets, Links & Orbs** | Index-finger pinch | Right or Left **Index Trigger** |
+| **Scroll Web Browser Page** | On-screen Scroll buttons | Right **Thumbstick Up / Down** |
+| **Resize / Move Menu** | Pinch **Resize** / **Move** orbs below menu | Trigger **Resize** / **Move** orbs below menu |
+| **Confirm / Cancel Placement** | Index pinch to confirm | **`A`** confirm / **`B`** cancel |
 
 ---
 
 ## Building from Source
 - **Engine:** Unity `6000.0.85f2` (URP, Vulkan, OpenXR Single Pass Instanced + SRP Foveation)
+- **Native Plugin:** `native/uvc-bridge` (`libquestuvc.so` + `QuestPowerBridge` + `QuestMediaHelper` + `QuestWebViewBridge`) → `Assets/Plugins/Android/cinehdmi-uvc-bridge.aar`
 - **SDKs:** Meta XR Core & MRUK (`210.0.0`)
-- Open the `MyGameRoom/` folder in Unity 6, then run **`MyGameRoom → Build Quest 3 APK`** from the top menu bar.
+- Open the `MyGameRoom/` folder in Unity 6, then run **`MyGameRoom → Build Quest 3 APK`** from the top menu bar (outputs `Builds/MyCave-v3.0.0.apk`).
 
 ---
 

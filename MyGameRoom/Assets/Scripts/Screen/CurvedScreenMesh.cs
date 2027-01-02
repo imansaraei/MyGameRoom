@@ -16,11 +16,11 @@ namespace CineHDMI.Screen
         public const float CornerRadiusRatio = 0.018f;  // Very slightly rounded corners (~1.8% of height)
         private const int CurveSegments = 48;
         private const int CornerArcSteps = 8;           // Smooth 8-step rounded corner arc
+        public const float GlassThickness = 0.010f;     // F-013: Slimmer 1.0 cm architectural glass thickness
+        public const float GlassBevel = 0.0015f;        // 1.5 mm polished 45-degree micro-bevel
         private const float GlassFrontZ = 0.0006f;      // 0.6 mm behind z=0 video quad (zero z-fighting)
-        private const float GlassThickness = 0.020f;    // Exact 2.0 cm architectural glass thickness
-        private const float GlassBevel = 0.0025f;       // 2.5 mm polished 45-degree micro-bevel
         private const float WallMaskPadding = 0.10f;    // Slight margin around screen to prevent wall z-fighting
-        private const float WallMaskOffsetZ = 0.024f;   // Behind back glass face (0.0206 m)
+        private const float WallMaskOffsetZ = 0.014f;   // Behind back glass face (0.0106 m)
 
         [SerializeField] private MeshFilter screenMeshFilter;
         [SerializeField] private MeshFilter bezelMeshFilter;
@@ -501,6 +501,75 @@ namespace CineHDMI.Screen
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
+        }
+
+        /// <summary>
+        /// F-014: Builds a sleek rounded-end Ambilight Light Stick mesh (default 60 cm long x 2.0 cm thick)
+        /// oriented along local X so horizontal/vertical placement rotates cleanly by 90 degrees.
+        /// </summary>
+        public static Mesh BuildLightStickMesh(float lengthMeters = 0.60f, float thicknessMeters = 0.020f)
+        {
+            var mesh = new Mesh { name = "LightStickMesh" };
+            float r = thicknessMeters * 0.5f;
+            float halfBody = Mathf.Max(0.02f, (lengthMeters - thicknessMeters) * 0.5f);
+            const int radialSegs = 14;
+            const int capRings = 4;
+
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var tris = new List<int>();
+
+            void AddRing(float x, float ringRadius, float nxBias)
+            {
+                for (int i = 0; i <= radialSegs; i++)
+                {
+                    float a = (i / (float)radialSegs) * Mathf.PI * 2f;
+                    float cy = Mathf.Cos(a);
+                    float sz = Mathf.Sin(a);
+                    verts.Add(new Vector3(x, cy * ringRadius, sz * ringRadius));
+                    norms.Add(new Vector3(nxBias, cy, sz).normalized);
+                }
+            }
+
+            int stride = radialSegs + 1;
+            // Left cap rings (-X)
+            for (int c = capRings; c >= 0; c--)
+            {
+                float t = (c / (float)capRings) * (Mathf.PI * 0.5f);
+                float x = -halfBody - Mathf.Sin(t) * r;
+                float rr = Mathf.Cos(t) * r;
+                AddRing(x, Mathf.Max(0.0005f, rr), -Mathf.Sin(t));
+            }
+            // Right cap rings (+X)
+            for (int c = 0; c <= capRings; c++)
+            {
+                float t = (c / (float)capRings) * (Mathf.PI * 0.5f);
+                float x = halfBody + Mathf.Sin(t) * r;
+                float rr = Mathf.Cos(t) * r;
+                AddRing(x, Mathf.Max(0.0005f, rr), Mathf.Sin(t));
+            }
+
+            int totalRings = (capRings + 1) * 2;
+            for (int ring = 0; ring < totalRings - 1; ring++)
+            {
+                int a = ring * stride;
+                int b = (ring + 1) * stride;
+                for (int i = 0; i < radialSegs; i++)
+                {
+                    tris.Add(a + i);
+                    tris.Add(b + i);
+                    tris.Add(b + i + 1);
+                    tris.Add(a + i);
+                    tris.Add(b + i + 1);
+                    tris.Add(a + i + 1);
+                }
+            }
+
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
         }
     }
 }

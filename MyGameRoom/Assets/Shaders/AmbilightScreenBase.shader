@@ -4,6 +4,7 @@ Shader "CineHDMI/AmbilightScreenBase"
     {
         _MainTex ("Video Texture", 2D) = "black" {}
         _FlipY ("Flip Y (1 = UVC top-down)", Float) = 0.0
+        _UvcYuy2SwapUV ("YUY2 Format (0=YUYV, 1=UYVY)", Float) = 0.0
         _Brightness ("Brightness", Range(0.2, 1.5)) = 1.0
         _Sharpness ("Contrast Sharpening", Range(0.0, 1.0)) = 0.62
         _CornerRadius ("Corner Radius (Height Fraction)", Range(0.0, 0.12)) = 0.018
@@ -26,6 +27,8 @@ Shader "CineHDMI/AmbilightScreenBase"
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
+            #pragma multi_compile _ UVC_YUY2_PACKED
+            #pragma multi_compile _ LIGHTWEIGHT_SCREEN
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
@@ -36,11 +39,59 @@ Shader "CineHDMI/AmbilightScreenBase"
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
                 float _FlipY;
+                float _UvcYuy2SwapUV;
                 float _Brightness;
                 float _Sharpness;
                 float _CornerRadius;
                 float _ScreenAspect;
             CBUFFER_END
+
+            half3 DecodeYuvToLinearRgb(half y, half u, half v)
+            {
+                half yAdj = (y - 0.062745h) * 1.164384h;
+                half uAdj = u - 0.501961h;
+                half vAdj = v - 0.501961h;
+                half3 srgb = saturate(half3(
+                    yAdj + 1.792741h * vAdj,
+                    yAdj - 0.213249h * uAdj - 0.532909h * vAdj,
+                    yAdj + 2.112402h * uAdj));
+                return srgb * (srgb * (srgb * 0.305306011h + 0.682171111h) + 0.012522878h);
+            }
+
+            half3 SampleVideo(float2 uv)
+            {
+                #if defined(UVC_YUY2_PACKED)
+                    float2 clamped = saturate(uv);
+                    float pairW = max(_MainTex_TexelSize.z, 1.0);
+                    float px = clamped.x * (pairW * 2.0) - 0.5;
+                    float pairIdx = floor(max(px, 0.0) * 0.5);
+                    float maxPair = pairW - 1.0;
+                    float uCoord = (clamp(pairIdx, 0.0, maxPair) + 0.5) * _MainTex_TexelSize.x;
+                    half4 packed0 = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, float2(uCoord, clamped.y));
+
+                    half y0 = (_UvcYuy2SwapUV > 0.5) ? packed0.g : packed0.r;
+                    half u0 = (_UvcYuy2SwapUV > 0.5) ? packed0.r : packed0.g;
+                    half y1 = (_UvcYuy2SwapUV > 0.5) ? packed0.a : packed0.b;
+                    half v0 = (_UvcYuy2SwapUV > 0.5) ? packed0.b : packed0.a;
+
+                    float fracInPair = frac(max(px, 0.0) * 0.5) * 2.0;
+                    if (fracInPair <= 1.0)
+                    {
+                        return lerp(DecodeYuvToLinearRgb(y0, u0, v0), DecodeYuvToLinearRgb(y1, u0, v0), (half)fracInPair);
+                    }
+                    else
+                    {
+                        float uNext = (clamp(pairIdx + 1.0, 0.0, maxPair) + 0.5) * _MainTex_TexelSize.x;
+                        half4 packed1 = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, float2(uNext, clamped.y));
+                        half ny0 = (_UvcYuy2SwapUV > 0.5) ? packed1.g : packed1.r;
+                        half nu0 = (_UvcYuy2SwapUV > 0.5) ? packed1.r : packed1.g;
+                        half nv0 = (_UvcYuy2SwapUV > 0.5) ? packed1.b : packed1.a;
+                        return lerp(DecodeYuvToLinearRgb(y1, u0, v0), DecodeYuvToLinearRgb(ny0, nu0, nv0), (half)(fracInPair - 1.0));
+                    }
+                #else
+                    return SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv).rgb;
+                #endif
+            }
 
             struct Attributes
             {
@@ -119,31 +170,55 @@ Shader "CineHDMI/AmbilightScreenBase"
                     uv.y = 1.0 - uv.y;
                 }
 
-                float2 dx = ddx(uv);
-                float2 dy = ddy(uv);
-                float2 texel = _MainTex_TexelSize.xy;
-                float2 texSize = _MainTex_TexelSize.zw;
+                half3 center;
+                #if defined(LIGHTWEIGHT_SCREEN) || defined(UVC_YUY2_PACKED)
+                    #if defined(LIGHTWEIGHT_SCREEN)
+                        center = SampleVideo(uv);
+                    #else
+                        float2 fullTexel = float2(_MainTex_TexelSize.x * 0.5, _MainTex_TexelSize.y);
+                        center = SampleVideo(uv);
+                        if (_Sharpness > 0.001)
+                        {
+                            half3 n = SampleVideo(uv + float2(0.0, fullTexel.y));
+                            half3 s = SampleVideo(uv - float2(0.0, fullTexel.y));
+                            half3 e = SampleVideo(uv + float2(fullTexel.x, 0.0));
+                            half3 w = SampleVideo(uv - float2(fullTexel.x, 0.0));
+                            half3 minCol = min(center, min(min(n, s), min(e, w)));
+                            half3 maxCol = max(center, max(max(n, s), max(e, w)));
+                            half3 lumW = half3(0.299h, 0.587h, 0.114h);
+                            half contrast = dot(maxCol - minCol, lumW);
+                            half weight = -(_Sharpness * 0.34h) * saturate(1.0h - contrast * 0.35h);
+                            half3 sharp = (center + (n + s + e + w) * weight) / (1.0h + 4.0h * weight);
+                            center = clamp(sharp, minCol, maxCol);
+                        }
+                    #endif
+                #else
+                    float2 dx = ddx(uv);
+                    float2 dy = ddy(uv);
+                    float2 texel = _MainTex_TexelSize.xy;
+                    float2 texSize = _MainTex_TexelSize.zw;
 
-                float footprint = max(length(dx / max(texel, 1e-6)), length(dy / max(texel, 1e-6)));
-                half3 center = footprint <= 1.25
-                    ? SampleCatmullRom5Tap(uv, texSize, texel)
-                    : SampleSupersampledTight(uv, dx, dy);
+                    float footprint = max(length(dx / max(texel, 1e-6)), length(dy / max(texel, 1e-6)));
+                    center = footprint <= 1.25
+                        ? SampleCatmullRom5Tap(uv, texSize, texel)
+                        : SampleSupersampledTight(uv, dx, dy);
 
-                if (_Sharpness > 0.001)
-                {
-                    half3 n = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv + float2(0.0, texel.y)).rgb;
-                    half3 s = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv - float2(0.0, texel.y)).rgb;
-                    half3 e = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv + float2(texel.x, 0.0)).rgb;
-                    half3 w = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv - float2(texel.x, 0.0)).rgb;
+                    if (_Sharpness > 0.001)
+                    {
+                        half3 n = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv + float2(0.0, texel.y)).rgb;
+                        half3 s = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv - float2(0.0, texel.y)).rgb;
+                        half3 e = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv + float2(texel.x, 0.0)).rgb;
+                        half3 w = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, uv - float2(texel.x, 0.0)).rgb;
 
-                    half3 minCol = min(center, min(min(n, s), min(e, w)));
-                    half3 maxCol = max(center, max(max(n, s), max(e, w)));
-                    half3 lumW = half3(0.299h, 0.587h, 0.114h);
-                    half contrast = dot(maxCol - minCol, lumW);
-                    half weight = -(_Sharpness * 0.36h) * saturate(1.0h - contrast * 0.35h);
-                    half3 sharp = (center + (n + s + e + w) * weight) / (1.0h + 4.0h * weight);
-                    center = clamp(sharp, minCol, maxCol);
-                }
+                        half3 minCol = min(center, min(min(n, s), min(e, w)));
+                        half3 maxCol = max(center, max(max(n, s), max(e, w)));
+                        half3 lumW = half3(0.299h, 0.587h, 0.114h);
+                        half contrast = dot(maxCol - minCol, lumW);
+                        half weight = -(_Sharpness * 0.36h) * saturate(1.0h - contrast * 0.35h);
+                        half3 sharp = (center + (n + s + e + w) * weight) / (1.0h + 4.0h * weight);
+                        center = clamp(sharp, minCol, maxCol);
+                    }
+                #endif
 
                 // Aspect-correct anti-aliased rounded-rectangle SDF clip for frameless glass panel
                 float2 halfExtents = float2(_ScreenAspect * 0.5, 0.5);

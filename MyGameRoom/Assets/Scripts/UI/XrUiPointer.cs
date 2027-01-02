@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using CineHDMI.Ambilight;
 using CineHDMI.Frames;
 using CineHDMI.Screen;
+using CineHDMI.Video;
+using CineHDMI.Widgets;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -26,6 +28,11 @@ namespace CineHDMI.UI
         [SerializeField] private ScreenBubbleDock bubbleDock;
         [SerializeField] private RoomLightManager roomLightManager;
         [SerializeField] private PictureFrameManager pictureFrameManager;
+        [SerializeField] private RoomWidgetManager roomWidgetManager;
+        [SerializeField] private ContextualWidgetOverlay contextualOverlay;
+        [SerializeField] private FloatingOrbBar menuOrbBar;
+        [SerializeField] private MediaSourceManager mediaSourceManager;
+        [SerializeField] private OnboardingController onboardingController;
 
         private readonly List<Selectable> _interactables = new List<Selectable>(40);
         private readonly Dictionary<Graphic, Color> _baseColors = new Dictionary<Graphic, Color>(40);
@@ -51,17 +58,21 @@ namespace CineHDMI.UI
         private Image _moveHandleImg;
         private Color _moveHandleBaseColor = new Color(0.96f, 0.97f, 1.0f, 0.62f);
 
+        public void SetMenuOrbBar(FloatingOrbBar orbBar) => menuOrbBar = orbBar;
+
         public void SetPanelMoveHandle(Image handleImg)
         {
+            // Legacy bottom drag handle removed in v3.0.0 (F-006 uses Menu FloatingOrbBar)
             _moveHandleImg = handleImg;
-            if (_moveHandleImg != null) _moveHandleBaseColor = _moveHandleImg.color;
+            if (_moveHandleImg != null) _moveHandleImg.gameObject.SetActive(false);
         }
 
         public bool IsPointerOverPanel { get; private set; }
         public bool IsPointerOverBubble { get; private set; }
         public bool IsPointerOverLamp { get; private set; }
         public bool IsPointerOverFrame { get; private set; }
-        public bool IsUiBlocking => IsPointerOverPanel || IsPointerOverBubble || IsPointerOverLamp || IsPointerOverFrame;
+        public bool IsPointerOverWidget { get; private set; }
+        public bool IsUiBlocking => IsPointerOverPanel || IsPointerOverBubble || IsPointerOverLamp || IsPointerOverFrame || IsPointerOverWidget;
         public bool ActiveIsHand => _activeIsHand;
         public bool HandPointerEnabled { get; private set; } = true;
         public OVRHand LeftHand => leftHand;
@@ -78,6 +89,10 @@ namespace CineHDMI.UI
             if (bubbleDock == null) bubbleDock = FindFirstObjectByType<ScreenBubbleDock>();
             if (roomLightManager == null) roomLightManager = FindFirstObjectByType<RoomLightManager>();
             if (pictureFrameManager == null) pictureFrameManager = FindFirstObjectByType<PictureFrameManager>();
+            if (roomWidgetManager == null) roomWidgetManager = FindFirstObjectByType<RoomWidgetManager>();
+            if (contextualOverlay == null) contextualOverlay = FindFirstObjectByType<ContextualWidgetOverlay>();
+            if (mediaSourceManager == null) mediaSourceManager = FindFirstObjectByType<MediaSourceManager>();
+            if (onboardingController == null) onboardingController = FindFirstObjectByType<OnboardingController>();
             EnsurePointerPoseParent(rightHand);
             EnsurePointerPoseParent(leftHand);
             CreateVisuals();
@@ -203,12 +218,29 @@ namespace CineHDMI.UI
             bool wallAim = screenPlacement != null && screenPlacement.IsWallSnapModeActive;
             bool lampAim = roomLightManager != null && roomLightManager.IsInteracting;
             bool frameAim = pictureFrameManager != null && pictureFrameManager.IsPlacingFrame;
-            bool allowHandRay = HandPointerEnabled || panelOpen || wallAim || lampAim || frameAim;
+            bool widgetAim = roomWidgetManager != null && roomWidgetManager.IsPlacingWidget;
+            bool browserActive = mediaSourceManager != null && mediaSourceManager.ActiveKind == MediaSourceKind.Browser;
+            bool onboardActive = onboardingController != null && onboardingController.IsActive;
+            bool allowHandRay = HandPointerEnabled || panelOpen || wallAim || lampAim || frameAim || widgetAim || browserActive || onboardActive;
             UpdateActiveRayAndSelect(allowHandRay);
 
             IsPointerOverPanel = false;
             Vector3 hitPoint = Vector3.zero;
             bool hasHit = false;
+
+            // F-009: Interactive Onboarding Card pointer interaction
+            bool onboardHit = false;
+            Vector3 onboardHitPt = Vector3.zero;
+            if (onboardActive && onboardingController != null)
+            {
+                onboardingController.ProcessPointer(_activeRay, _hasActiveRay, _selectDownThisFrame, out onboardHit, out onboardHitPt);
+                if (onboardHit)
+                {
+                    IsPointerOverPanel = true;
+                    hitPoint = onboardHitPt;
+                    hasHit = true;
+                }
+            }
 
             if (!panelOpen)
             {
@@ -245,7 +277,7 @@ namespace CineHDMI.UI
                     hitPoint = _activeRay.GetPoint(_panelDragDist);
                 }
             }
-            else if (panelOpen && _hasActiveRay)
+            else if (panelOpen && !onboardHit && _hasActiveRay)
             {
                 Plane plane = new Plane(-panelRect.forward, panelRect.position);
                 if (plane.Raycast(_activeRay, out float enter) && enter > 0.05f && enter < MaxRayLength)
@@ -254,36 +286,16 @@ namespace CineHDMI.UI
                     Vector3 localHit = panelRect.InverseTransformPoint(worldHit);
 
                     Rect pr = panelRect.rect;
-                    bool onBottomHandle = localHit.y < pr.yMin && localHit.y >= pr.yMin - 110f && Mathf.Abs(localHit.x) <= 270f;
-                    bool onHeaderStrip = pr.Contains(new Vector2(localHit.x, localHit.y)) && localHit.y >= pr.yMax - 140f;
-
-                    if (pr.Contains(new Vector2(localHit.x, localHit.y)) || onBottomHandle || _draggingSlider != null)
+                    if (pr.Contains(new Vector2(localHit.x, localHit.y)) || _draggingSlider != null)
                     {
                         IsPointerOverPanel = true;
                         hitPoint = worldHit;
                         hasHit = true;
                         UpdatePanelInteraction(worldHit);
-
-                        if (_moveHandleImg != null)
-                        {
-                            _moveHandleImg.color = onBottomHandle
-                                ? new Color(0.70f, 0.54f, 0.98f, 0.95f)
-                                : _moveHandleBaseColor;
-                        }
-
-                        if (_selectDownThisFrame && _hovered == null && _draggingSlider == null && (onBottomHandle || onHeaderStrip))
-                        {
-                            _isDraggingPanel = true;
-                            _panelDragDist = Mathf.Clamp(enter, 0.45f, 2.60f);
-                            _panelGrabOffset = targetCanvas.transform.position - worldHit;
-                            if (_moveHandleImg != null)
-                                _moveHandleImg.color = new Color(0.42f, 0.88f, 0.56f, 0.98f);
-                        }
                     }
                     else
                     {
                         ClearHover();
-                        if (_moveHandleImg != null) _moveHandleImg.color = _moveHandleBaseColor;
                     }
                 }
                 else
@@ -304,6 +316,23 @@ namespace CineHDMI.UI
                 _draggingSlider = null;
             }
 
+            // F-006: Menu FloatingOrbBar (Resize, Move, red-hover Close X)
+            bool menuOrbHit = false;
+            Vector3 menuOrbPt = Vector3.zero;
+            if (panelOpen && menuOrbBar != null)
+            {
+                menuOrbBar.ProcessPointer(_activeRay, _hasActiveRay, _activeRay.origin, _selectDownThisFrame, _selectHeldThisFrame, false, out menuOrbHit, out menuOrbPt);
+                if (menuOrbHit) IsPointerOverPanel = true;
+            }
+
+            // F-015: Selection-only ContextualWidgetOverlay orbs
+            bool ctxOrbHit = false;
+            Vector3 ctxOrbPt = Vector3.zero;
+            if (contextualOverlay != null)
+            {
+                contextualOverlay.ProcessPointer(_activeRay, _hasActiveRay, _activeRay.origin, _selectDownThisFrame, _selectHeldThisFrame, IsPointerOverPanel || menuOrbHit, out ctxOrbHit, out ctxOrbPt);
+            }
+
             bool bubbleHit = false;
             bool nearDock = false;
             Vector3 bubbleHitPoint = Vector3.zero;
@@ -315,12 +344,12 @@ namespace CineHDMI.UI
                     _activeRay.origin,
                     _selectDownThisFrame,
                     _selectHeldThisFrame,
-                    IsPointerOverPanel,
+                    IsPointerOverPanel || menuOrbHit || ctxOrbHit,
                     out bubbleHit,
                     out nearDock,
                     out bubbleHitPoint);
             }
-            IsPointerOverBubble = bubbleHit;
+            IsPointerOverBubble = bubbleHit || ctxOrbHit;
 
             bool lampHit = false;
             Vector3 lampHitPoint = Vector3.zero;
@@ -330,7 +359,7 @@ namespace CineHDMI.UI
                     _activeRay,
                     _hasActiveRay,
                     _selectDownThisFrame,
-                    IsPointerOverPanel || bubbleHit || wallAim,
+                    IsPointerOverPanel || menuOrbHit || ctxOrbHit || bubbleHit || wallAim,
                     panelOpen,
                     out lampHit,
                     out lampHitPoint);
@@ -345,30 +374,60 @@ namespace CineHDMI.UI
                     _activeRay,
                     _hasActiveRay,
                     _selectDownThisFrame,
-                    IsPointerOverPanel || bubbleHit || wallAim || lampAim || lampHit,
+                    IsPointerOverPanel || menuOrbHit || ctxOrbHit || bubbleHit || wallAim || lampAim || lampHit,
                     panelOpen,
                     out frameHit,
                     out frameHitPoint);
             }
             IsPointerOverFrame = frameHit;
 
-            bool showBeam = _hasActiveRay && (panelOpen || wallAim || lampAim || frameAim || bubbleHit || nearDock || lampHit || frameHit);
+            bool widgetHit = false;
+            Vector3 widgetHitPoint = Vector3.zero;
+            if (roomWidgetManager != null)
+            {
+                roomWidgetManager.ProcessPointer(
+                    _activeRay,
+                    _hasActiveRay,
+                    _selectDownThisFrame,
+                    IsPointerOverPanel || menuOrbHit || ctxOrbHit || bubbleHit || wallAim || lampAim || lampHit || frameHit,
+                    out widgetHit,
+                    out widgetHitPoint);
+            }
+            IsPointerOverWidget = widgetHit;
+
+            // F-002: WebBrowser screen click & thumbstick scroll forwarding
+            if (browserActive && _hasActiveRay && !IsUiBlocking && !wallAim && !lampAim && !frameAim && !widgetAim)
+            {
+                if (roomLightManager != null && roomLightManager.TryRaycastScreenUV(_activeRay, out Vector2 webUv, out Vector3 webPt))
+                {
+                    hitPoint = webPt;
+                    hasHit = true;
+                    if (_selectDownThisFrame)
+                        mediaSourceManager.BrowserSource?.HandleScreenClick(webUv);
+                }
+                Vector2 stick = OVRInput.Get(OVRInput.RawAxis2D.RThumbstick);
+                if (Mathf.Abs(stick.y) > 0.25f)
+                {
+                    mediaSourceManager.BrowserSource?.ScrollPage(Mathf.RoundToInt(-stick.y * 55f));
+                }
+            }
+
+            bool showBeam = _hasActiveRay && (panelOpen || onboardActive || wallAim || lampAim || frameAim || widgetAim || menuOrbHit || ctxOrbHit || bubbleHit || nearDock || lampHit || frameHit || widgetHit || (browserActive && hasHit));
             if (_laser != null)
             {
                 _laser.enabled = showBeam;
                 if (showBeam)
                 {
                     Vector3 beamEnd;
-                    if (frameHit)
-                        beamEnd = frameHitPoint;
-                    else if (lampHit)
-                        beamEnd = lampHitPoint;
-                    else if (bubbleHit)
-                        beamEnd = bubbleHitPoint;
-                    else if (hasHit)
-                        beamEnd = hitPoint;
-                    else
-                        beamEnd = _activeRay.GetPoint((wallAim || lampAim || frameAim) ? 5.0f : 1.5f);
+                    if (onboardHit) beamEnd = onboardHitPt;
+                    else if (menuOrbHit) beamEnd = menuOrbPt;
+                    else if (ctxOrbHit) beamEnd = ctxOrbPt;
+                    else if (widgetHit) beamEnd = widgetHitPoint;
+                    else if (frameHit) beamEnd = frameHitPoint;
+                    else if (lampHit) beamEnd = lampHitPoint;
+                    else if (bubbleHit) beamEnd = bubbleHitPoint;
+                    else if (hasHit) beamEnd = hitPoint;
+                    else beamEnd = _activeRay.GetPoint((wallAim || lampAim || frameAim || widgetAim) ? 5.0f : 1.5f);
                     _laser.SetPosition(0, _activeRay.origin);
                     _laser.SetPosition(1, beamEnd);
                 }

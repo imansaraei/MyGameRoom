@@ -1,28 +1,26 @@
+using System.Collections.Generic;
 using Meta.XR.MRUtilityKit;
 using CineHDMI.Core;
 using CineHDMI.Screen;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace CineHDMI.Ambilight
 {
     /// <summary>
-    /// Drives MRUK EffectMesh (Meta/MRUK/Scene/HighlightsAndShadows) and 6 per-pixel
-    /// URP Point Lights arranged around the cinema screen edges for Philips Ambilight-style
-    /// real-world wall, ceiling, floor, and furniture relighting.
+    /// F-016: Drives MRUK EffectMesh relighting with dynamic screen-edge Ambilight points
+    /// (default 4: TL, TR, BR, BL; user can add/slide/remove up to 24 total with custom lamps).
+    /// Compiled into 4 static unrolled shader tiers (4 / 8 / 14 / 24) for smooth Quest 3 FPS.
     /// </summary>
     public sealed class RelightingController : MonoBehaviour
     {
         private static readonly int DepthBiasId = Shader.PropertyToID("_EnvironmentDepthBias");
         private static readonly int PosRangeArrayId = Shader.PropertyToID("_AmbilightPosRange");
         private static readonly int ColorArrayId = Shader.PropertyToID("_AmbilightColor");
-        private const string KeywordExtra4 = "EXTRA_LIGHTS_4";
-        private const string KeywordExtra14 = "EXTRA_LIGHTS_14";
-        private static readonly string[] LightNames =
-        {
-            "Ambilight_TL1", "Ambilight_TL2", "Ambilight_TR1", "Ambilight_TR2",
-            "Ambilight_L", "Ambilight_R",
-            "Ambilight_BL1", "Ambilight_BL2", "Ambilight_BR1", "Ambilight_BR2"
-        };
+
+        private const string KeywordTier8 = "LIGHT_TIER_8";
+        private const string KeywordTier14 = "LIGHT_TIER_14";
+        private const string KeywordTier24 = "LIGHT_TIER_24";
 
         [SerializeField] private EffectMesh effectMesh;
         [SerializeField] private Material relightingMaterial;
@@ -32,16 +30,20 @@ namespace CineHDMI.Ambilight
         [SerializeField] private SettingsStore settingsStore;
         [SerializeField] private ScreenPlacement screenPlacement;
 
-        private readonly Light[] _lights = new Light[AmbilightSampler.ZoneCount];
-        private readonly Color[] _currentColors = new Color[AmbilightSampler.ZoneCount];
+        private readonly List<Color> _edgeCurrentColors = new List<Color>(24);
+        private readonly List<GameObject> _edgeMarkers = new List<GameObject>(24);
+        private readonly List<MaterialPropertyBlock> _markerMpbs = new List<MaterialPropertyBlock>(24);
         private readonly Vector4[] _posRangeBuf = new Vector4[RoomLightManager.MaxTotalLights];
         private readonly Vector4[] _colorBuf = new Vector4[RoomLightManager.MaxTotalLights];
-        private float _lastPositionedWidth = -1f;
+
+        private Mesh _markerMesh;
+        private Material _markerMat;
         private bool _loggedMeshSpawn;
-        private int _activeLightTier = -1; // 0=10 lights, 1=14 lights, 2=24 lights
+        private int _activeLightTier = -1; // 0=4, 1=8, 2=14, 3=24
 
         public int ActiveScreenLightCount { get; private set; }
         public int ActiveTotalLightCount { get; private set; }
+        public int ActiveTierCap => _activeLightTier == 3 ? 24 : (_activeLightTier == 2 ? 14 : (_activeLightTier == 1 ? 8 : 4));
 
         public string StatusLabel
         {
@@ -55,21 +57,17 @@ namespace CineHDMI.Ambilight
                     return "Waiting for Room Mesh...";
                 int orbs = roomLightManager != null ? roomLightManager.ActiveCustomLightCount : 0;
                 return orbs > 0
-                    ? $"Active · {ActiveScreenLightCount} Screen + {orbs} Orbs"
-                    : (settingsStore.Current.perSideAmbilightRange ? $"Active · {ActiveScreenLightCount} Screen (Per-Side)" : $"Active · {ActiveScreenLightCount} Screen");
+                    ? $"Active · {ActiveScreenLightCount} Edge + {orbs} Fixtures"
+                    : $"Active · {ActiveScreenLightCount} Edge Points ({ActiveTierCap}-slot tier)";
             }
         }
 
         public Color GetCurrentLightColor(int index)
         {
-            if (index < 0 || index >= _currentColors.Length) return Color.black;
-            return _currentColors[index];
+            if (index < 0 || index >= _edgeCurrentColors.Count) return Color.black;
+            return _edgeCurrentColors[index];
         }
 
-        /// <summary>
-        /// Evaluates the exact AmbilightRoomRelight attenuation curve on CPU at a single point
-        /// so hung wall picture frames reflect room light spill with zero extra GPU shader loops.
-        /// </summary>
         public Color SampleRoomLightAt(Vector3 worldPos, Vector3 normal)
         {
             if (ActiveTotalLightCount <= 0 || settingsStore == null || !settingsStore.Current.ambilightEnabled)
@@ -100,7 +98,6 @@ namespace CineHDMI.Ambilight
                 b += lc.z * w;
             }
 
-            // Soft highlight rolloff matching shader (HighlightAttenuation * 0.36)
             float scale = 0.95f * 0.36f;
             r *= scale; g *= scale; b *= scale;
             float maxC = Mathf.Max(r, Mathf.Max(g, b));
@@ -131,77 +128,82 @@ namespace CineHDMI.Ambilight
                     MRUKAnchor.SceneLabels.WINDOW_FRAME;
             }
 
-            CreateLights();
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            _markerMesh = Instantiate(tmp.GetComponent<MeshFilter>().sharedMesh);
+            Destroy(tmp);
+            Shader sh = Shader.Find("MyGameRoom/RoomLightOrb") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            _markerMat = new Material(sh);
+        }
+
+        private void OnDestroy()
+        {
+            if (_markerMesh != null) Destroy(_markerMesh);
+            if (_markerMat != null) Destroy(_markerMat);
         }
 
         private void Start()
         {
-            PositionLights();
             ApplyEnabledState(settingsStore == null || settingsStore.Current.ambilightEnabled);
         }
 
-        private void CreateLights()
+        public Vector3 GetEdgeLightWorldPosition(ScreenEdgeLight edge)
         {
-            Transform parent = screenRoot != null ? screenRoot : transform;
-            for (int i = 0; i < AmbilightSampler.ZoneCount; i++)
-            {
-                Transform existing = parent.Find(LightNames[i]);
-                GameObject go = existing != null ? existing.gameObject : new GameObject(LightNames[i]);
-                if (existing == null) go.transform.SetParent(parent, false);
-
-                var l = go.GetComponent<Light>() ?? go.AddComponent<Light>();
-                l.type = LightType.Point;
-                l.shadows = LightShadows.None;
-                l.cullingMask = 0; // Evaluated analytically by AmbilightRoomRelight.shader (zero URP light-loop overhead)
-                l.color = Color.black;
-                l.intensity = 0f;
-                l.range = 4.2f;
-                _lights[i] = l;
-                _currentColors[i] = Color.black;
-            }
-        }
-
-        private void PositionLights()
-        {
-            if (screenPlacement == null) return;
-            float w = screenPlacement.ScreenWidthMeters;
-            if (Mathf.Abs(w - _lastPositionedWidth) < 0.005f) return;
-            _lastPositionedWidth = w;
-
+            Transform sr = screenRoot != null ? screenRoot : (screenPlacement != null ? screenPlacement.ScreenRoot : transform);
+            float w = screenPlacement != null ? screenPlacement.ScreenWidthMeters : 2.2f;
+            float h = screenPlacement != null ? screenPlacement.ScreenHeightMeters : 1.2375f;
             float halfW = w * 0.5f;
-            float halfH = screenPlacement.ScreenHeightMeters * 0.5f;
-            // Place slightly forward toward room (-Z) so every light has positive dot(N, L)
-            // onto the wall behind the TV AND nearby ceiling, floor, and side walls.
+            float halfH = h * 0.5f;
+            const float pad = 0.06f;
             const float zForward = -0.22f;
 
-            _lights[0].transform.localPosition = new Vector3(-halfW * 0.75f,   halfH + 0.06f,  zForward); // TL1
-            _lights[1].transform.localPosition = new Vector3(-halfW * 0.25f,   halfH + 0.06f,  zForward); // TL2
-            _lights[2].transform.localPosition = new Vector3( halfW * 0.25f,   halfH + 0.06f,  zForward); // TR1
-            _lights[3].transform.localPosition = new Vector3( halfW * 0.75f,   halfH + 0.06f,  zForward); // TR2
-            _lights[4].transform.localPosition = new Vector3(-(halfW + 0.08f), 0f,             zForward); // L
-            _lights[5].transform.localPosition = new Vector3(  halfW + 0.08f,  0f,             zForward); // R
-            _lights[6].transform.localPosition = new Vector3(-halfW * 0.75f, -(halfH + 0.06f), zForward); // BL1
-            _lights[7].transform.localPosition = new Vector3(-halfW * 0.25f, -(halfH + 0.06f), zForward); // BL2
-            _lights[8].transform.localPosition = new Vector3( halfW * 0.25f, -(halfH + 0.06f), zForward); // BR1
-            _lights[9].transform.localPosition = new Vector3( halfW * 0.75f, -(halfH + 0.06f), zForward); // BR2
+            float t = Mathf.Repeat(edge.edgeT, 4f);
+            float lx, ly;
+            if (t < 1f) { lx = Mathf.Lerp(-halfW, halfW, t); ly = halfH + pad; }
+            else if (t < 2f) { lx = halfW + pad; ly = Mathf.Lerp(halfH, -halfH, t - 1f); }
+            else if (t < 3f) { lx = Mathf.Lerp(halfW, -halfW, t - 2f); ly = -(halfH + pad); }
+            else { lx = -(halfW + pad); ly = Mathf.Lerp(-halfH, halfH, t - 3f); }
+
+            if (settingsStore != null && settingsStore.Current.curvedScreen)
+            {
+                float r = Mathf.Max(settingsStore.Current.curveRadiusMeters, w * 0.75f);
+                float theta = Mathf.Clamp(lx, -halfW - pad, halfW + pad) / r;
+                float cx = r * Mathf.Sin(theta);
+                float cz = -r * (1f - Mathf.Cos(theta)) + zForward;
+                return sr.TransformPoint(new Vector3(cx, ly, cz));
+            }
+            return sr.TransformPoint(new Vector3(lx, ly, zForward));
         }
 
-        private static float GetZoneRange(AppSettings s, int zoneIndex)
+        private static float GetEdgeSideRange(AppSettings s, ScreenEdgeLight edge)
         {
             if (!s.perSideAmbilightRange) return s.ambilightRange;
-            switch (zoneIndex)
+            float t = Mathf.Repeat(edge.edgeT, 4f);
+            if (t < 1f) return s.ambilightRangeTop;
+            if (t < 2f) return s.ambilightRangeRight;
+            if (t < 3f) return s.ambilightRangeBottom;
+            return s.ambilightRangeLeft;
+        }
+
+        private void EnsureEdgeBuffers(int count)
+        {
+            while (_edgeCurrentColors.Count < count) _edgeCurrentColors.Add(Color.black);
+            while (_edgeMarkers.Count < count)
             {
-                case 0: return Mathf.Min(s.ambilightRangeTop, s.ambilightRangeLeft);      // TL1
-                case 1:                                                                  // TL2
-                case 2: return s.ambilightRangeTop;                                      // TR1
-                case 3: return Mathf.Min(s.ambilightRangeTop, s.ambilightRangeRight);     // TR2
-                case 4: return s.ambilightRangeLeft;                                     // L
-                case 5: return s.ambilightRangeRight;                                    // R
-                case 6: return Mathf.Min(s.ambilightRangeBottom, s.ambilightRangeLeft);   // BL1
-                case 7:                                                                  // BL2
-                case 8: return s.ambilightRangeBottom;                                   // BR1
-                case 9: return Mathf.Min(s.ambilightRangeBottom, s.ambilightRangeRight);  // BR2
-                default: return s.ambilightRange;
+                var go = new GameObject($"EdgeMarker_{_edgeMarkers.Count}");
+                go.transform.SetParent(transform, false);
+                go.transform.localScale = Vector3.one * 0.042f;
+                go.AddComponent<MeshFilter>().sharedMesh = _markerMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = _markerMat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                go.SetActive(false);
+                _edgeMarkers.Add(go);
+                _markerMpbs.Add(new MaterialPropertyBlock());
+            }
+            for (int i = count; i < _edgeMarkers.Count; i++)
+            {
+                if (_edgeMarkers[i] != null && _edgeMarkers[i].activeSelf) _edgeMarkers[i].SetActive(false);
             }
         }
 
@@ -209,6 +211,7 @@ namespace CineHDMI.Ambilight
         {
             if (settingsStore == null) return;
             AppSettings s = settingsStore.Current;
+            s.EnsureLightsInitialized();
 
             if (!_loggedMeshSpawn && effectMesh != null && effectMesh.EffectMeshObjects.Count > 0)
             {
@@ -223,57 +226,66 @@ namespace CineHDMI.Ambilight
                 ActiveScreenLightCount = 0;
                 ActiveTotalLightCount = 0;
                 ApplyLightTierKeyword(0);
+                EnsureEdgeBuffers(0);
                 roomLightManager?.PackCustomLights(_posRangeBuf, _colorBuf, 0, RoomLightManager.MaxTotalLights);
                 return;
             }
-
-            PositionLights();
 
             if (relightingMaterial != null && relightingMaterial.HasProperty(DepthBiasId))
             {
                 relightingMaterial.SetFloat(DepthBiasId, s.depthBias);
             }
 
-            s.EnsureLightsInitialized();
+            List<ScreenEdgeLight> edges = s.screenEdgeLights;
+            EnsureEdgeBuffers(edges.Count);
+
             float dt = Time.unscaledDeltaTime;
             int writeIdx = 0;
             int activeScreen = 0;
+            bool showMarkers = s.showEdgePointMarkers;
 
-            for (int i = 0; i < AmbilightSampler.ZoneCount; i++)
+            for (int i = 0; i < edges.Count; i++)
             {
-                Light l = _lights[i];
-                if (l == null) continue;
-                ScreenLightOverride ov = s.screenLights[i];
-
-                if (!ov.enabled)
+                ScreenEdgeLight edge = edges[i];
+                if (edge == null || !edge.enabled)
                 {
-                    _currentColors[i] = Color.black;
-                    l.intensity = 0f;
+                    _edgeCurrentColors[i] = Color.black;
+                    if (_edgeMarkers[i].activeSelf) _edgeMarkers[i].SetActive(false);
                     continue;
                 }
 
-                float smoothVal = ov.useCustom ? ov.smoothing : s.ambilightSmoothing;
+                Vector2 uv = edge.GetSampleUV();
+                Color target = (sampler != null && sampler.HasSample) ? sampler.SampleColorAtUV(uv.x, uv.y) : Color.black;
+                float smoothVal = edge.useCustom ? edge.smoothing : s.ambilightSmoothing;
                 float rate = Mathf.Lerp(22f, 2.5f, smoothVal);
-                float t = 1f - Mathf.Exp(-rate * dt);
-                float intensity = (ov.useCustom ? ov.glowIntensity : s.ambilightIntensity) * 1.45f;
-                float zoneRange = ov.useCustom ? ov.throwRange : GetZoneRange(s, i);
+                float blend = 1f - Mathf.Exp(-rate * dt);
+                Color blended = Color.Lerp(_edgeCurrentColors[i], target, blend);
+                _edgeCurrentColors[i] = blended;
 
-                Color target = (sampler != null && sampler.HasSample) ? sampler.GetTargetColor(i) : Color.black;
-                Color blended = Color.Lerp(_currentColors[i], target, t);
-                _currentColors[i] = blended;
-                l.color = blended;
+                Vector3 lp = GetEdgeLightWorldPosition(edge);
+                float intensity = (edge.useCustom ? edge.glowIntensity : s.ambilightIntensity) * 1.45f;
+                float range = edge.useCustom ? edge.throwRange : (s.perSideAmbilightRange ? GetEdgeSideRange(s, edge) : s.ambilightRange);
 
-                if (zoneRange < 0.05f || intensity < 0.01f)
+                if (showMarkers)
                 {
-                    l.intensity = 0f;
-                    l.range = 0.1f;
-                    continue;
+                    _edgeMarkers[i].SetActive(true);
+                    _edgeMarkers[i].transform.position = lp;
+                    var mr = _edgeMarkers[i].GetComponent<MeshRenderer>();
+                    var mpb = _markerMpbs[i];
+                    mpb.SetColor("_LightColor", blended.maxColorComponent > 0.05f ? blended : new Color(0.55f, 0.72f, 1f, 1f));
+                    mpb.SetFloat("_GlowStrength", 1.15f);
+                    mpb.SetFloat("_SelectedAmount", 0.35f);
+                    mr.SetPropertyBlock(mpb);
+                }
+                else if (_edgeMarkers[i].activeSelf)
+                {
+                    _edgeMarkers[i].SetActive(false);
                 }
 
-                l.intensity = intensity;
-                l.range = zoneRange;
-                Vector3 lp = l.transform.position;
-                _posRangeBuf[writeIdx] = new Vector4(lp.x, lp.y, lp.z, zoneRange);
+                if (range < 0.05f || intensity < 0.01f || writeIdx >= RoomLightManager.MaxTotalLights)
+                    continue;
+
+                _posRangeBuf[writeIdx] = new Vector4(lp.x, lp.y, lp.z, range);
                 Color lin = blended.linear;
                 _colorBuf[writeIdx] = new Vector4(lin.r * intensity, lin.g * intensity, lin.b * intensity, 1f);
                 writeIdx++;
@@ -288,7 +300,6 @@ namespace CineHDMI.Ambilight
             ActiveTotalLightCount = writeIdx;
             int tierCap = ApplyLightTierKeyword(ActiveTotalLightCount);
 
-            // Zero out any unused trailing slots within the active unrolled shader tier
             for (int i = writeIdx; i < tierCap; i++)
             {
                 _posRangeBuf[i] = new Vector4(0f, 0f, 0f, 0.1f);
@@ -304,27 +315,18 @@ namespace CineHDMI.Ambilight
 
         private int ApplyLightTierKeyword(int totalActiveLights)
         {
-            int tier = totalActiveLights > 14 ? 2 : (totalActiveLights > 10 ? 1 : 0);
+            int tier = totalActiveLights > 14 ? 3 : (totalActiveLights > 8 ? 2 : (totalActiveLights > 4 ? 1 : 0));
             if (relightingMaterial != null && tier != _activeLightTier)
             {
                 _activeLightTier = tier;
-                if (tier == 2)
-                {
-                    relightingMaterial.DisableKeyword(KeywordExtra4);
-                    relightingMaterial.EnableKeyword(KeywordExtra14);
-                }
-                else if (tier == 1)
-                {
-                    relightingMaterial.DisableKeyword(KeywordExtra14);
-                    relightingMaterial.EnableKeyword(KeywordExtra4);
-                }
-                else
-                {
-                    relightingMaterial.DisableKeyword(KeywordExtra4);
-                    relightingMaterial.DisableKeyword(KeywordExtra14);
-                }
+                relightingMaterial.DisableKeyword(KeywordTier8);
+                relightingMaterial.DisableKeyword(KeywordTier14);
+                relightingMaterial.DisableKeyword(KeywordTier24);
+                if (tier == 1) relightingMaterial.EnableKeyword(KeywordTier8);
+                else if (tier == 2) relightingMaterial.EnableKeyword(KeywordTier14);
+                else if (tier == 3) relightingMaterial.EnableKeyword(KeywordTier24);
             }
-            return tier == 2 ? 24 : (tier == 1 ? 14 : 10);
+            return tier == 3 ? 24 : (tier == 2 ? 14 : (tier == 1 ? 8 : 4));
         }
 
         private void ApplyEnabledState(bool enabledState)
@@ -332,13 +334,6 @@ namespace CineHDMI.Ambilight
             if (effectMesh != null && effectMesh.HideMesh == enabledState)
             {
                 effectMesh.HideMesh = !enabledState;
-            }
-            for (int i = 0; i < _lights.Length; i++)
-            {
-                if (_lights[i] != null && _lights[i].enabled != enabledState)
-                {
-                    _lights[i].enabled = enabledState;
-                }
             }
         }
     }

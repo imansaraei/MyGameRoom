@@ -326,7 +326,7 @@ namespace CineHDMI.Frames
 <head>
 <meta charset=""utf-8"">
 <meta name=""viewport"" content=""width=device-width,initial-scale=1"">
-<title>My Game Room — Photo Uploader</title>
+<title>My Cave — Photo Uploader</title>
 <style>
   body{margin:0;padding:20px;background:#0e1118;color:#f3f6ff;font:15px/1.45 -apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif}
   .card{max-width:480px;margin:0 auto;background:#171c28;border:1px solid #2b3348;border-radius:16px;padding:20px}
@@ -343,7 +343,7 @@ namespace CineHDMI.Frames
 </head>
 <body>
 <div class=""card"">
-  <h1>My Game Room</h1>
+  <h1>My Cave</h1>
   <p>Pick photos from your phone to hang on your Quest 3 walls. Images resize automatically to crisp JPEG (works with JPG, PNG, WebP &amp; iPhone HEIC).</p>
   <label class=""btn"">Select Photos to Upload<input id=""picker"" type=""file"" accept=""image/*"" multiple></label>
   <div id=""status""></div>

@@ -37,6 +37,8 @@ namespace CineHDMI.Screen
         [SerializeField] private PermissionCoordinator permissionCoordinator;
         [SerializeField] private XrUiPointer xrUiPointer;
         [SerializeField] private MRUK mruk;
+        [SerializeField] private RoomAnchorRecalibrator recalibrator;
+        [SerializeField] private MediaSourceManager mediaSourceManager;
 
         [Header("Display Quality")]
         [SerializeField] private float eyeBufferScale = 1.45f;
@@ -63,6 +65,8 @@ namespace CineHDMI.Screen
         private float _appliedSrpFoveation = -1f;
         private bool _foveationAppliedToDisplay;
         private float _appliedRefreshRate = -1f;
+
+        public event System.Action OnScreenTransformed;
 
         /// <summary>Phase 3 Occlusion sets this true to bypass OVROverlay so depth shaders run.</summary>
         public bool ExternalForce3DMesh
@@ -104,6 +108,8 @@ namespace CineHDMI.Screen
             if (xrUiPointer == null) xrUiPointer = FindFirstObjectByType<XrUiPointer>();
             if (passthroughLayer == null) passthroughLayer = FindFirstObjectByType<OVRPassthroughLayer>();
             if (mruk == null) mruk = FindFirstObjectByType<MRUK>();
+            if (recalibrator == null) recalibrator = FindFirstObjectByType<RoomAnchorRecalibrator>();
+            if (mediaSourceManager == null) mediaSourceManager = FindFirstObjectByType<MediaSourceManager>();
             if (screenOverlay == null && screenRenderer != null) screenOverlay = screenRenderer.GetComponent<OVROverlay>();
             if (curvedScreenMesh == null && screenRenderer != null) curvedScreenMesh = screenRenderer.GetComponent<CurvedScreenMesh>();
             if (screenCollider == null && screenRenderer != null) screenCollider = screenRenderer.GetComponent<BoxCollider>();
@@ -127,12 +133,37 @@ namespace CineHDMI.Screen
         {
             if (settingsStore != null) settingsStore.OnSettingsChanged += OnSettingsChanged;
             if (permissionCoordinator != null) permissionCoordinator.OnPermissionsReady += OnPermissionsReady;
+            if (recalibrator != null) recalibrator.OnRoomRecalibrated += OnRoomRecalibrated;
         }
 
         private void OnDisable()
         {
             if (settingsStore != null) settingsStore.OnSettingsChanged -= OnSettingsChanged;
             if (permissionCoordinator != null) permissionCoordinator.OnPermissionsReady -= OnPermissionsReady;
+            if (recalibrator != null) recalibrator.OnRoomRecalibrated -= OnRoomRecalibrated;
+        }
+
+        private void OnRoomRecalibrated()
+        {
+            if (settingsStore == null || screenRoot == null || recalibrator == null) return;
+            AppSettings s = settingsStore.Current;
+            if (!s.snappedToWall || !s.screenHasWallBinding) return;
+            if (recalibrator.ResolveWallPose(
+                s.screenWallAnchorUuid,
+                s.screenLocalWallX,
+                s.screenLocalWallY,
+                s.wallStandOffMeters,
+                s.SavedPosition,
+                s.SavedRotation * Vector3.back,
+                out Vector3 pos,
+                out Vector3 normal))
+            {
+                screenRoot.position = pos;
+                screenRoot.rotation = Quaternion.LookRotation(-normal, Vector3.up);
+                s.SetSavedPose(pos, screenRoot.rotation, true);
+                settingsStore.NotifyChanged(immediateSave: false);
+                Debug.Log($"[ScreenPlacement] Recalibrated wall-snapped screen to {pos}");
+            }
         }
 
         private void Start()
@@ -197,14 +228,25 @@ namespace CineHDMI.Screen
             bool heavyCombo = _externalForce3DMesh && ambEnabled;
             float scale = s != null ? s.renderScale : eyeBufferScale;
 
+            // F-017 Tier 1: Auto GPU Clocks vs SustainedHigh
+            bool autoClocks = s == null || s.powerAutoGpuClocks;
+            OVRManager.suggestedGpuPerfLevel = autoClocks
+                ? OVRManager.ProcessorPerformanceLevel.PowerSavings
+                : OVRManager.ProcessorPerformanceLevel.SustainedHigh;
+
+            // F-017 Tier 1: Higher Peripheral Foveation toggle
             float targetSrpFov = 0.0f;
-            if (heavyCombo && scale >= 1.70f)
+            if (s != null && s.powerHighFoveation)
             {
-                targetSrpFov = 0.65f; // Medium peripheral FFR; screen center stays 100% native 1.75x
+                targetSrpFov = heavyCombo ? 0.78f : 0.55f;
+            }
+            else if (heavyCombo && scale >= 1.70f)
+            {
+                targetSrpFov = 0.45f;
             }
             else if (ambEnabled && scale >= 1.50f)
             {
-                targetSrpFov = 0.40f; // Low peripheral FFR keeps 120 Hz Ambilight & HDMI silky-smooth
+                targetSrpFov = 0.25f;
             }
 
             bool changed = false;
@@ -235,7 +277,9 @@ namespace CineHDMI.Screen
                 pushedToDisplay = true;
             }
 
-            float targetHz = SelectRefreshRate(prefer90: heavyCombo && scale >= 1.70f);
+            // F-017 Tier 1: User-selectable Refresh Rate (72 / 90 / 120 Hz)
+            float requestedHz = s != null ? s.powerRefreshRateHz : 90f;
+            float targetHz = SelectNearestRefreshRate(requestedHz);
             if (Mathf.Abs(_appliedRefreshRate - targetHz) > 0.5f)
             {
                 _appliedRefreshRate = targetHz;
@@ -247,38 +291,41 @@ namespace CineHDMI.Screen
                 changed = true;
             }
 
+            // F-017 Tier 1: Lightweight Screen Shader toggle
+            if (_screenMaterial != null)
+            {
+                if (s != null && s.powerLightweightShader)
+                    _screenMaterial.EnableKeyword("LIGHTWEIGHT_SCREEN");
+                else
+                    _screenMaterial.DisableKeyword("LIGHTWEIGHT_SCREEN");
+            }
+
             if (changed || forceLog)
             {
-                Debug.Log($"[ScreenPlacement] Adaptive perf: srpFov={targetSrpFov:F2} (applied={pushedToDisplay}), targetHz={ActiveRefreshRate:F0}, occForce3D={_externalForce3DMesh}, amb={ambEnabled}, scale={scale:F2}");
+                Debug.Log($"[ScreenPlacement] Adaptive perf: srpFov={targetSrpFov:F2} (applied={pushedToDisplay}), targetHz={ActiveRefreshRate:F0}, autoGpu={autoClocks}, lightShader={s?.powerLightweightShader}");
             }
         }
 
-        private float SelectRefreshRate(bool prefer90)
+        private float SelectNearestRefreshRate(float requestedHz)
         {
             float[] freqs = _availableRefreshRates;
             if (freqs == null || freqs.Length == 0)
             {
-                return prefer90 ? 90f : 72f;
+                return requestedHz;
             }
 
-            bool has120 = false;
-            bool has90 = false;
-            foreach (float f in freqs)
+            float best = freqs[0];
+            float bestDiff = Mathf.Abs(best - requestedHz);
+            for (int i = 1; i < freqs.Length; i++)
             {
-                if (Mathf.Abs(f - 120f) < 1f) has120 = true;
-                if (Mathf.Abs(f - 90f) < 1f) has90 = true;
+                float d = Mathf.Abs(freqs[i] - requestedHz);
+                if (d < bestDiff)
+                {
+                    bestDiff = d;
+                    best = freqs[i];
+                }
             }
-
-            if (prefer90)
-            {
-                if (has90) return 90f;
-                if (has120) return 120f;
-                return 72f;
-            }
-
-            if (has120) return 120f;
-            if (has90) return 90f;
-            return 72f;
+            return best;
         }
 
         private void ApplyRenderScale(float targetScale, bool forceLog = false)
@@ -393,24 +440,39 @@ namespace CineHDMI.Screen
         private void UpdateVideoPresentation()
         {
             AppSettings s = settingsStore != null ? settingsStore.Current : null;
-            uvcBridge?.Tick();
+            int sourceMode = s != null ? s.activeMediaSource : 0;
+            bool usingExternalSource = mediaSourceManager != null && sourceMode != 0;
 
-            bool useLive = !_forceTestPattern && uvcBridge != null && uvcBridge.IsLiveSignal;
-            IsShowingLiveHdmi = useLive;
+            Texture activeTex = null;
+            bool isPackedYuy2 = false;
+            int packedFmt = 0;
 
-            Texture activeTex;
-            if (useLive)
+            if (usingExternalSource)
             {
-                activeTex = uvcBridge.CurrentTexture;
+                activeTex = mediaSourceManager.ActiveTexture;
+                IsShowingLiveHdmi = false;
             }
             else
             {
-                mockSource?.Tick();
-                activeTex = mockSource != null ? mockSource.CurrentTexture : null;
+                uvcBridge?.Tick();
+                bool useLive = !_forceTestPattern && uvcBridge != null && uvcBridge.IsLiveSignal;
+                IsShowingLiveHdmi = useLive;
+                if (useLive)
+                {
+                    activeTex = uvcBridge.CurrentTexture;
+                    isPackedYuy2 = uvcBridge.IsPackedYuy2;
+                    packedFmt = uvcBridge.PackedPixelFormat;
+                }
+                else
+                {
+                    mockSource?.Tick();
+                    activeTex = mockSource != null ? mockSource.CurrentTexture : null;
+                }
             }
             ActiveVideoTexture = activeTex;
 
-            bool overlayAllowed = s != null && s.useHardwareOverlay && !s.curvedScreen && !ExternalForce3DMesh;
+            // F-017: Always-on GPU YUY2->RGB runs in the 3D URP screen shader (half bandwidth, zero CPU libyuv).
+            bool overlayAllowed = s != null && s.useHardwareOverlay && !s.curvedScreen && !ExternalForce3DMesh && !isPackedYuy2;
             bool overlayActive = overlayAllowed && screenOverlay != null && activeTex != null;
             IsUsingHardwareOverlay = overlayActive;
 
@@ -421,8 +483,6 @@ namespace CineHDMI.Screen
                 screenOverlay.enabled = overlayActive;
                 if (overlayActive)
                 {
-                    // Native libyuv flips live HDMI frames into Unity's bottom-left origin,
-                    // keeping overrideTextureRectMatrix & invertTextureRects false by default for bypassBlit.
                     screenOverlay.overrideTextureRectMatrix = flipY;
                     screenOverlay.invertTextureRects = flipY;
                     if (_lastOverlayTex != activeTex)
@@ -442,6 +502,16 @@ namespace CineHDMI.Screen
             {
                 _screenMaterial.mainTexture = activeTex;
                 _screenMaterial.SetFloat("_FlipY", flipY ? 1f : 0f);
+                if (isPackedYuy2)
+                {
+                    _screenMaterial.EnableKeyword("UVC_YUY2_PACKED");
+                    _screenMaterial.SetFloat("_UvcYuy2SwapUV", packedFmt == 2 ? 1f : 0f);
+                }
+                else
+                {
+                    _screenMaterial.DisableKeyword("UVC_YUY2_PACKED");
+                    _screenMaterial.SetFloat("_UvcYuy2SwapUV", 0f);
+                }
             }
         }
 
@@ -548,10 +618,18 @@ namespace CineHDMI.Screen
             screenRoot.position = _lastWallHit.point + flatNormal * s.wallStandOffMeters;
 
             SnappedWallAnchor = _lastWallHitAnchor;
+            if (recalibrator != null && recalibrator.BindToWall(screenRoot.position, flatNormal, out string uuid, out float lx, out float ly))
+            {
+                s.screenWallAnchorUuid = uuid;
+                s.screenLocalWallX = lx;
+                s.screenLocalWallY = ly;
+                s.screenHasWallBinding = true;
+            }
             s.SetSavedPose(screenRoot.position, screenRoot.rotation, true);
             settingsStore.NotifyChanged(immediateSave: true);
 
             CancelWallSnapMode();
+            OnScreenTransformed?.Invoke();
             ShowNotice("Snapped to wall");
             Debug.Log($"[ScreenPlacement] Snapped screen to wall anchor={(_lastWallHitAnchor != null ? _lastWallHitAnchor.Label.ToString() : "null")} pos={screenRoot.position}");
         }
@@ -632,6 +710,7 @@ namespace CineHDMI.Screen
             AppSettings s = settingsStore.Current;
             s.screenWidthMeters = Mathf.Clamp(widthMeters, 0.8f, 5.0f);
             settingsStore.NotifyChanged(immediateSave: commitSave);
+            if (commitSave) OnScreenTransformed?.Invoke();
         }
 
         public void SetScreenPoseFromDock(Vector3 worldPos, Quaternion worldRot, bool commitSave)
@@ -640,10 +719,12 @@ namespace CineHDMI.Screen
             screenRoot.position = worldPos;
             screenRoot.rotation = worldRot;
             SnappedWallAnchor = null;
+            settingsStore.Current.screenHasWallBinding = false;
             settingsStore.Current.SetSavedPose(worldPos, worldRot, false);
             if (commitSave)
             {
                 settingsStore.NotifyChanged(immediateSave: true);
+                OnScreenTransformed?.Invoke();
             }
         }
 

@@ -8,7 +8,7 @@ Shader "MyGameRoom/PictureFrame"
         _AmbientSpillColor ("Room Light Spill", Color) = (0, 0, 0, 1)
         _AmbilightGlow ("Ambilight Spill Amount", Range(0, 1)) = 0.55
         _HighlightAmount ("Hover/Select Highlight", Range(0, 1)) = 0
-        _FilterMode ("Photo Filter (0-7)", Float) = 0
+        _FilterMode ("Photo Filter (0-8)", Float) = 0
         _MaterialMode ("Material Mode (0=Photo, 1=Oak)", Float) = 0
         _CornerRadius ("Corner Radius (Height Ratio)", Float) = 0
         _FrameAspect ("Frame Aspect (W/H)", Float) = 1.3333
@@ -38,6 +38,7 @@ Shader "MyGameRoom/PictureFrame"
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
+            float4 _MainTex_TexelSize;
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
@@ -170,11 +171,46 @@ Shader "MyGameRoom/PictureFrame"
                     half3 hiCol = half3(0.30h, 0.94h, 1.00h);
                     texCol = luma < 0.5h ? lerp(shadowCol, midCol, luma * 2.0h) : lerp(midCol, hiCol, (luma - 0.5h) * 2.0h);
                 }
-                else if (_FilterMode > 6.5h)
+                else if (_FilterMode > 6.5h && _FilterMode < 7.5h)
                 {
                     // 7: Matte Film Fade (lifted shadows, soft rolloff, gentle warm tint)
                     texCol = texCol * 0.84h + half3(0.085h, 0.075h, 0.068h);
                     texCol = saturate(lerp(luma.xxx, texCol, 0.78h));
+                }
+                else if (_FilterMode > 7.5h)
+                {
+                    // 8: Painting (F-011) — lightweight 4-quadrant 2x2 Kuwahara oil-brush filter
+                    float2 ts = _MainTex_TexelSize.xy * 1.9;
+                    half3 m0 = 0, m1 = 0, m2 = 0, m3 = 0;
+                    half3 s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+                    UNITY_UNROLL
+                    for (int dy = 0; dy < 2; dy++)
+                    {
+                        UNITY_UNROLL
+                        for (int dx = 0; dx < 2; dx++)
+                        {
+                            half3 c0 = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(-dx, -dy) * ts).rgb * _BaseColor.rgb;
+                            half3 c1 = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2( dx, -dy) * ts).rgb * _BaseColor.rgb;
+                            half3 c2 = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2(-dx,  dy) * ts).rgb * _BaseColor.rgb;
+                            half3 c3 = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv + float2( dx,  dy) * ts).rgb * _BaseColor.rgb;
+                            m0 += c0; s0 += c0 * c0;
+                            m1 += c1; s1 += c1 * c1;
+                            m2 += c2; s2 += c2 * c2;
+                            m3 += c3; s3 += c3 * c3;
+                        }
+                    }
+                    m0 *= 0.25h; m1 *= 0.25h; m2 *= 0.25h; m3 *= 0.25h;
+                    half v0 = dot(abs(s0 * 0.25h - m0 * m0), half3(0.33h, 0.33h, 0.33h));
+                    half v1 = dot(abs(s1 * 0.25h - m1 * m1), half3(0.33h, 0.33h, 0.33h));
+                    half v2 = dot(abs(s2 * 0.25h - m2 * m2), half3(0.33h, 0.33h, 0.33h));
+                    half v3 = dot(abs(s3 * 0.25h - m3 * m3), half3(0.33h, 0.33h, 0.33h));
+                    half3 paint = m0; half minV = v0;
+                    if (v1 < minV) { minV = v1; paint = m1; }
+                    if (v2 < minV) { minV = v2; paint = m2; }
+                    if (v3 < minV) { paint = m3; }
+                    // Subtle warm painterly saturation lift
+                    half pLuma = dot(paint, half3(0.2126h, 0.7152h, 0.0722h));
+                    texCol = saturate(lerp(pLuma.xxx, paint, 1.18h) * 1.03h);
                 }
                 // Physically tinted by CPU-sampled room Ambilight spill (zero extra GPU light-loop overhead)
                 half3 lit = texCol * (half3(1.0h, 1.0h, 1.0h) + _AmbientSpillColor.rgb * (_AmbilightGlow * 0.85h));

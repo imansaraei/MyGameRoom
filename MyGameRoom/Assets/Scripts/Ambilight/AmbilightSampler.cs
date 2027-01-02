@@ -1,5 +1,6 @@
 using CineHDMI.Core;
 using CineHDMI.Screen;
+using CineHDMI.Video;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -23,6 +24,8 @@ namespace CineHDMI.Ambilight
 
         [SerializeField] private SettingsStore settingsStore;
         [SerializeField] private ScreenPlacement screenPlacement;
+        [SerializeField] private UvcVideoBridge uvcBridge;
+        [SerializeField] private Material yuy2BlitMaterial;
 
         private RenderTexture _downsampleRt;
         private readonly Color[] _targetColors = new Color[ZoneCount];
@@ -69,6 +72,12 @@ namespace CineHDMI.Ambilight
         {
             if (settingsStore == null) settingsStore = FindFirstObjectByType<SettingsStore>();
             if (screenPlacement == null) screenPlacement = FindFirstObjectByType<ScreenPlacement>();
+            if (uvcBridge == null) uvcBridge = FindFirstObjectByType<UvcVideoBridge>();
+            if (yuy2BlitMaterial == null)
+            {
+                Shader sh = Shader.Find("MyCave/Yuy2ToRgbaBlit");
+                if (sh != null) yuy2BlitMaterial = new Material(sh);
+            }
 
             _downsampleRt = new RenderTexture(SampleWidth, SampleHeight, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
             {
@@ -118,7 +127,18 @@ namespace CineHDMI.Ambilight
             }
 
             _nextSampleTime = Time.unscaledTime + SampleInterval;
-            Graphics.Blit(src, _downsampleRt);
+            bool isPackedYuy2 = screenPlacement != null && screenPlacement.IsShowingLiveHdmi &&
+                                uvcBridge != null && uvcBridge.IsPackedYuy2 && yuy2BlitMaterial != null;
+            if (isPackedYuy2)
+            {
+                yuy2BlitMaterial.SetFloat("_UvcYuy2SwapUV", uvcBridge.PackedPixelFormat == 2 ? 1f : 0f);
+                yuy2BlitMaterial.SetFloat("_FlipY", 0f);
+                Graphics.Blit(src, _downsampleRt, yuy2BlitMaterial);
+            }
+            else
+            {
+                Graphics.Blit(src, _downsampleRt);
+            }
             _readbackPending = true;
             _readbackRequestedAt = Time.unscaledTime;
             AsyncGPUReadback.Request(_downsampleRt, 0, TextureFormat.RGBA32, OnReadbackComplete);

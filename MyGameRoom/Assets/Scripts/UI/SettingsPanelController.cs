@@ -5,18 +5,20 @@ using CineHDMI.Frames;
 using CineHDMI.Occlusion;
 using CineHDMI.Screen;
 using CineHDMI.Video;
+using CineHDMI.Widgets;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace CineHDMI.UI
 {
     /// <summary>
-    /// Modern tabbed Horizon-style floating Spatial Glass Control Panel at 2x DPI.
-    /// Tabs: Screen | Occlusion | Ambilight | Display.
+    /// F-005, F-006, F-007: Apple visionOS frosted-glass tabbed Control Panel at 2x DPI.
+    /// 7 Tabs: Sources | Screen | Occlusion | Ambilight | Frames | Power | Display.
+    /// Menu floats with Resize / Move / red-hover Close X FloatingOrbBar underneath.
     /// Toggled by Controller B/Y or Left Hand Middle-Finger Pinch (0.25s hold);
     /// Right Hand Middle-Finger long hold (0.55s) toggles Hand Pointer on/off.
     /// </summary>
-    public sealed class SettingsPanelController : MonoBehaviour
+    public sealed partial class SettingsPanelController : MonoBehaviour
     {
         private const float PanelWidthPx = 1480f;
         private const float PanelHeightPx = 1140f;
@@ -70,10 +72,10 @@ namespace CineHDMI.UI
         private float _openAnimProgress = 1f;
         private Mesh _glassSlabMesh;
 
-        // Tab containers & buttons (5 tabs: Screen | Occlusion | Ambilight | Frames | Display)
-        private readonly GameObject[] _tabContainers = new GameObject[5];
-        private readonly Button[] _tabButtons = new Button[5];
-        private readonly Text[] _tabTexts = new Text[5];
+        // Tab containers & buttons (7 tabs: Sources | Screen | Occlusion | Ambilight | Frames | Power | Display)
+        private readonly GameObject[] _tabContainers = new GameObject[7];
+        private readonly Button[] _tabButtons = new Button[7];
+        private readonly Text[] _tabTexts = new Text[7];
 
         // Header refs
         private Image _hdmiPillBg;
@@ -252,8 +254,8 @@ namespace CineHDMI.UI
         private readonly Text[] _frameStyleTexts = new Text[5];
         private readonly Button[] _cropAspectBtns = new Button[6];
         private readonly Text[] _cropAspectTexts = new Text[6];
-        private readonly Button[] _filterBtns = new Button[8];
-        private readonly Text[] _filterTexts = new Text[8];
+        private readonly Button[] _filterBtns = new Button[9];
+        private readonly Text[] _filterTexts = new Text[9];
         private Slider _frameWidthSlider;
         private Text _frameWidthValText;
         private Slider _frameWallOffsetSlider;
@@ -398,7 +400,8 @@ namespace CineHDMI.UI
                 {
                     _openAnimProgress = Mathf.Clamp01(_openAnimProgress + Time.unscaledDeltaTime / OpenAnimDuration);
                     float ease = 1f - Mathf.Pow(1f - _openAnimProgress, 3f);
-                    panelCanvas.transform.localScale = Vector3.one * (PanelTargetScale * Mathf.Lerp(0.90f, 1.0f, ease));
+                    float menuScale = settingsStore != null ? settingsStore.Current.menuScale : 1.0f;
+                    panelCanvas.transform.localScale = Vector3.one * (PanelTargetScale * menuScale * Mathf.Lerp(0.90f, 1.0f, ease));
                 }
 
                 if (Time.unscaledTime >= _nextStatusRefresh)
@@ -497,12 +500,15 @@ namespace CineHDMI.UI
         {
             if (panelCanvas == null) return;
             panelCanvas.gameObject.SetActive(open);
+            if (_menuOrbBar != null) _menuOrbBar.gameObject.SetActive(open);
 
             if (open)
             {
                 PositionInFrontOfUser();
                 _openAnimProgress = 0f;
-                panelCanvas.transform.localScale = Vector3.one * (PanelTargetScale * 0.90f);
+                float menuScale = settingsStore != null ? settingsStore.Current.menuScale : 1.0f;
+                panelCanvas.transform.localScale = Vector3.one * (PanelTargetScale * menuScale * 0.90f);
+                if (_menuOrbBar != null) _menuOrbBar.transform.localScale = Vector3.one / (PanelTargetScale * menuScale);
                 SelectTab(_activeTab);
                 SyncFromSettings();
                 RefreshDynamicLabels();
@@ -511,8 +517,8 @@ namespace CineHDMI.UI
 
         public void SelectTab(int index)
         {
-            _activeTab = Mathf.Clamp(index, 0, 4);
-            for (int i = 0; i < 5; i++)
+            _activeTab = Mathf.Clamp(index, 0, 6);
+            for (int i = 0; i < 7; i++)
             {
                 if (_tabContainers[i] != null)
                     _tabContainers[i].SetActive(i == _activeTab);
@@ -525,7 +531,8 @@ namespace CineHDMI.UI
                     _tabTexts[i].color = (i == _activeTab) ? Color.white : ColTextMuted;
                 }
             }
-            if (_activeTab == 3) SyncFramesInspector();
+            if (_activeTab == 4) SyncFramesInspector();
+            if (_activeTab == 5) RefreshV3DynamicLabels();
             xrUiPointer?.RefreshInteractables();
         }
 
@@ -576,8 +583,8 @@ namespace CineHDMI.UI
                     }
                     float slabW = PanelWidthPx + 28f;
                     float slabH = PanelHeightPx + 28f;
-                    float slabThickness = 0.020f / PanelTargetScale; // Exact 2.0 cm matching cinema screen
-                    float slabBevel = 0.0025f / PanelTargetScale;    // Exact 2.5 mm polished micro-bevel
+                    float slabThickness = 0.010f / PanelTargetScale; // F-013: Exact 1.0 cm matching cinema screen
+                    float slabBevel = 0.0015f / PanelTargetScale;    // 1.5 mm polished micro-bevel
                     float slabCornerR = 0.025f / PanelTargetScale;   // Matching ~2.5 cm corner curve
                     float slabFrontZ = 6f;                           // 2.5 mm behind Canvas UI graphics
                     CurvedScreenMesh.BuildFlatGlassSlabMesh(
@@ -593,8 +600,8 @@ namespace CineHDMI.UI
                 }
             }
 
-            // 1. Header bar (y: -30..-132)
-            MakeText(panelRect, "AppTitle", 48f, -40f, 620f, 70f, "My Game Room", 46, boldFont, ColTextPrimary, TextAnchor.MiddleLeft);
+            // 1. Header bar (y: -30..-132) — F-007: Rebranded to My Cave
+            MakeText(panelRect, "AppTitle", 48f, -40f, 620f, 70f, "My Cave", 46, boldFont, ColTextPrimary, TextAnchor.MiddleLeft);
 
             RectTransform pill = MakeSlicedBox(panelRect, "HdmiPill", 860f, -46f, 360f, 66f, UiSkinGenerator.CapsuleSprite, new Color(0.10f, 0.14f, 0.21f, 0.90f));
             _hdmiPillBg = pill.GetComponent<Image>();
@@ -603,48 +610,58 @@ namespace CineHDMI.UI
 
             MakePillButton(panelRect, "CloseBtn", 1244f, -46f, 188f, 66f, "Close", ColRose, () => SetOpen(false), out _);
 
-            // 2. Segmented 5-Tab Switcher (y: -146..-230)
+            // 2. Segmented 7-Tab Switcher (y: -146..-230)
             RectTransform tabBar = MakeSlicedBox(panelRect, "TabBar", 40f, -146f, 1400f, 84f, UiSkinGenerator.CapsuleSprite, ColTabBar);
-            string[] tabLabels = { "Screen", "Occlusion", "Ambilight", "Frames", "Display" };
-            for (int i = 0; i < 5; i++)
+            string[] tabLabels = { "Sources", "Screen", "Occlusion", "Ambilight", "Widgets", "Power", "Display" };
+            for (int i = 0; i < 7; i++)
             {
                 int idx = i;
-                float tx = 10f + i * 277f;
-                _tabButtons[i] = MakePillButton(tabBar, $"Tab_{tabLabels[i]}", tx, -10f, 272f, 64f, tabLabels[i], i == 0 ? ColAccent : new Color(0f, 0f, 0f, 0.01f), () => SelectTab(idx), out _tabTexts[i]);
-                _tabTexts[i].fontSize = 23;
+                float tx = 10f + i * 197.5f;
+                _tabButtons[i] = MakePillButton(tabBar, $"Tab_{tabLabels[i]}", tx, -10f, 192f, 64f, tabLabels[i], i == 0 ? ColAccent : new Color(0f, 0f, 0f, 0.01f), () => SelectTab(idx), out _tabTexts[i]);
+                _tabTexts[i].fontSize = 21;
             }
 
             // 3. Tab Content Cards (y: -252..-976, height 724)
-            _tabContainers[0] = BuildScreenTab();
-            _tabContainers[1] = BuildOcclusionTab();
-            _tabContainers[2] = BuildAmbilightTab();
-            _tabContainers[3] = BuildFramesTab();
-            _tabContainers[4] = BuildDisplayTab();
+            _tabContainers[0] = BuildSourcesTab();
+            _tabContainers[1] = BuildScreenTab();
+            _tabContainers[2] = BuildOcclusionTab();
+            _tabContainers[3] = BuildAmbilightTab();
+            _tabContainers[4] = BuildFramesTab();
+            _tabContainers[5] = BuildPowerTab();
+            _tabContainers[6] = BuildDisplayTab();
+            InjectV3Controls();
 
             // 4. Persistent Footer Card (y: -1004..-1104)
             RectTransform footCard = MakeSlicedBox(panelRect, "FooterCard", 40f, -1004f, 1400f, 100f, UiSkinGenerator.CardSprite, ColCard);
-            _btnHud = MakeDotToggleButton(footCard, "HudBtn", 24f, -14f, 290f, 72f, "HUD: ON", ColGreen, () =>
+            _btnHud = MakeDotToggleButton(footCard, "HudBtn", 24f, -14f, 240f, 72f, "HUD: ON", ColGreen, () =>
             {
                 if (settingsStore == null) return;
                 settingsStore.Current.showPerformanceHud = !settingsStore.Current.showPerformanceHud;
                 settingsStore.NotifyChanged(immediateSave: true);
             }, out _txtHud, out _dotHud);
 
-            MakePillButton(footCard, "ResetBtn", 336f, -14f, 280f, 72f, "Reset Defaults", ColBtn, () =>
+            MakePillButton(footCard, "RecalBtn", 280f, -14f, 220f, 72f, "Recalibrate Room", ColBtn, () =>
+            {
+                roomRecalibrator?.RecalibrateRoomNow();
+            }, out _);
+
+            MakePillButton(footCard, "OnboardBtn", 514f, -14f, 190f, 72f, "Guide Tour", ColBtn, () =>
+            {
+                onboardingController?.StartOnboarding();
+            }, out _);
+
+            MakePillButton(footCard, "ResetBtn", 718f, -14f, 220f, 72f, "Reset Defaults", ColBtn, () =>
             {
                 settingsStore?.ResetToDefaults();
                 screenPlacement?.RecenterInFrontOfUser(savePose: true);
             }, out _);
 
-            MakeText(footCard, "RoadmapText", 640f, -14f, 730f, 72f, "My Game Room v2.0.2", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
+            MakeText(footCard, "RoadmapText", 954f, -14f, 416f, 72f, "My Cave v3.0.0", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
 
-            // 5. Sleek VisionOS-style bottom grab handle pill to drag & reposition the Settings Panel
-            RectTransform handleRt = MakeSlicedBox(panelRect, "PanelMoveHandle", 530f, -1160f, 420f, 26f, UiSkinGenerator.CapsuleSprite, new Color(0.96f, 0.97f, 1.0f, 0.62f));
-            var handleImg = handleRt.GetComponent<Image>();
-            handleImg.raycastTarget = false;
-            xrUiPointer?.SetPanelMoveHandle(handleImg);
+            // 5. F-006: Menu FloatingOrbBar underneath (Resize | Move | red-hover Close X) — replaces legacy bottom bar
+            BuildMenuOrbBar();
 
-            SelectTab(0);
+            SelectTab(1); // Open on Screen by default
             SyncFromSettings();
             RefreshDynamicLabels();
         }
@@ -953,9 +970,9 @@ namespace CineHDMI.UI
                 SyncLightInspector();
                 xrUiPointer?.RefreshInteractables();
             }, out _);
-            MakePillButton(rt, "AddBulbBtn", 242f, -82f, 190f, 64f, "+ Bulb", ColAccent, () =>
+            MakePillButton(rt, "AddStickBtn", 242f, -82f, 190f, 64f, "+ Stick (60cm)", ColAccent, () =>
             {
-                roomLightManager?.AddLamp(1);
+                roomLightManager?.AddLamp(1, 0);
                 SyncLightInspector();
                 xrUiPointer?.RefreshInteractables();
             }, out _);
@@ -970,7 +987,7 @@ namespace CineHDMI.UI
 
             // Left selector card (10 screen zones + up to 14 custom lamps)
             RectTransform listCard = MakeSlicedBox(rt, "LightSelectorCard", 36f, -162f, 552f, 526f, UiSkinGenerator.CardSprite, new Color(0.10f, 0.12f, 0.18f, 0.36f));
-            MakeText(listCard, "ZoneHdr", 20f, -14f, 512f, 28f, "SCREEN ZONES (10)", 18, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
+            MakeText(listCard, "ZoneHdr", 20f, -14f, 512f, 28f, "SCREEN EDGE POINTS (DEFAULT 4)", 18, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
 
             for (int i = 0; i < AmbilightSampler.ZoneCount; i++)
             {
@@ -1106,7 +1123,8 @@ namespace CineHDMI.UI
             if (roomLightManager.IsScreenLightSelected(out int z))
             {
                 settingsStore.Current.EnsureLightsInitialized();
-                settingsStore.Current.screenLights[z].enabled = !settingsStore.Current.screenLights[z].enabled;
+                if (z >= 0 && z < settingsStore.Current.screenEdgeLights.Count)
+                    settingsStore.Current.screenEdgeLights[z].enabled = !settingsStore.Current.screenEdgeLights[z].enabled;
             }
             else
             {
@@ -1129,7 +1147,8 @@ namespace CineHDMI.UI
             if (settingsStore == null || roomLightManager == null) return;
             if (!roomLightManager.IsScreenLightSelected(out int z)) return;
             settingsStore.Current.EnsureLightsInitialized();
-            ScreenLightOverride ov = settingsStore.Current.screenLights[z];
+            if (z < 0 || z >= settingsStore.Current.screenEdgeLights.Count) return;
+            ScreenEdgeLight ov = settingsStore.Current.screenEdgeLights[z];
             if (!ov.useCustom)
             {
                 // Seed custom values from current master defaults so the transition is seamless
@@ -1156,7 +1175,8 @@ namespace CineHDMI.UI
             if (_suppressCallbacks || settingsStore == null || roomLightManager == null) return;
             if (roomLightManager.IsScreenLightSelected(out int z))
             {
-                var ov = settingsStore.Current.screenLights[z];
+                if (z < 0 || z >= settingsStore.Current.screenEdgeLights.Count) return;
+                var ov = settingsStore.Current.screenEdgeLights[z];
                 ov.useCustom = true;
                 ov.throwRange = val;
             }
@@ -1174,7 +1194,8 @@ namespace CineHDMI.UI
             if (_suppressCallbacks || settingsStore == null || roomLightManager == null) return;
             if (roomLightManager.IsScreenLightSelected(out int z))
             {
-                var ov = settingsStore.Current.screenLights[z];
+                if (z < 0 || z >= settingsStore.Current.screenEdgeLights.Count) return;
+                var ov = settingsStore.Current.screenEdgeLights[z];
                 ov.useCustom = true;
                 ov.glowIntensity = val;
             }
@@ -1192,7 +1213,8 @@ namespace CineHDMI.UI
             if (_suppressCallbacks || settingsStore == null || roomLightManager == null) return;
             if (roomLightManager.IsScreenLightSelected(out int z))
             {
-                var ov = settingsStore.Current.screenLights[z];
+                if (z < 0 || z >= settingsStore.Current.screenEdgeLights.Count) return;
+                var ov = settingsStore.Current.screenEdgeLights[z];
                 ov.useCustom = true;
                 ov.smoothing = val;
             }
@@ -1217,15 +1239,20 @@ namespace CineHDMI.UI
             if (_lampCountText != null)
                 _lampCountText.text = $"{s.customLights.Count} / {RoomLightManager.MaxCustomLights} Lamps";
 
-            // Highlight selected screen zone chips
+            // Highlight active screen edge point chips
             bool isScreenSel = roomLightManager.IsScreenLightSelected(out int selZone);
+            int edgeCount = s.screenEdgeLights.Count;
             for (int i = 0; i < AmbilightSampler.ZoneCount; i++)
             {
                 if (_zoneSelButtons[i] == null) continue;
-                var ov = s.screenLights[i];
+                bool active = i < edgeCount;
+                _zoneSelButtons[i].gameObject.SetActive(active);
+                if (!active) continue;
+                ScreenEdgeLight ov = s.screenEdgeLights[i];
                 bool selected = isScreenSel && selZone == i;
                 Color bg = selected ? ColAccent : (ov.useCustom ? new Color(0.42f, 0.56f, 0.92f, 0.62f) : ColBtn);
-                SetToggleVisual(_zoneSelButtons[i], _zoneSelTexts[i], _zoneSelDots[i], ZoneLabels[i], bg, ov.enabled);
+                string chipLabel = !string.IsNullOrEmpty(ov.label) ? ov.label : $"Edge {i + 1}";
+                SetToggleVisual(_zoneSelButtons[i], _zoneSelTexts[i], _zoneSelDots[i], chipLabel, bg, ov.enabled);
             }
 
             // Populate up to 14 custom lamp chips
@@ -1242,17 +1269,18 @@ namespace CineHDMI.UI
             }
 
             // Fill right inspector
-            if (isScreenSel)
+            if (isScreenSel && selZone >= 0 && selZone < s.screenEdgeLights.Count)
             {
-                ScreenLightOverride ov = s.screenLights[selZone];
-                if (_inspTitleText != null) _inspTitleText.text = $"{ZoneLabels[selZone]} · Screen Zone";
+                ScreenEdgeLight ov = s.screenEdgeLights[selZone];
+                string eLabel = !string.IsNullOrEmpty(ov.label) ? ov.label : $"Edge {selZone + 1}";
+                if (_inspTitleText != null) _inspTitleText.text = $"{eLabel} · {ov.EdgeSideName()} Edge";
                 if (_btnInspDelete != null) _btnInspDelete.gameObject.SetActive(false);
                 if (_inspScreenBar != null) _inspScreenBar.SetActive(true);
                 if (_inspLampBar != null) _inspLampBar.SetActive(false);
 
                 SetToggleVisual(_btnInspEnable, _txtInspEnable, _dotInspEnable, ov.enabled ? "ON" : "OFF", ov.enabled ? ColGreen : ColBtn, ov.enabled);
                 SetToggleVisual(_btnInspUseCustom, _txtInspUseCustom, _dotInspUseCustom,
-                    ov.useCustom ? "Mode: Custom Per-Light" : "Mode: Inherit Master",
+                    ov.useCustom ? "Mode: Custom Per-Point" : "Mode: Inherit Master",
                     ov.useCustom ? ColAccent : ColBtn, ov.useCustom);
 
                 float tr = ov.useCustom ? ov.throwRange : s.ambilightRange;
@@ -1275,7 +1303,7 @@ namespace CineHDMI.UI
                     return;
                 }
 
-                string kind = lamp.style == 1 ? "Bulb" : (lamp.style == 2 ? "Wall Puck" : "Orb");
+                string kind = lamp.style == 1 ? (lamp.orientation == 1 ? "Stick V" : "Stick H") : (lamp.style == 2 ? "Wall Puck" : "Orb");
                 if (_inspTitleText != null) _inspTitleText.text = $"{lamp.label} · {kind}";
                 if (_btnInspDelete != null) _btnInspDelete.gameObject.SetActive(true);
                 if (_inspScreenBar != null) _inspScreenBar.SetActive(false);
@@ -1675,23 +1703,25 @@ namespace CineHDMI.UI
                 _cropAspectTexts[a].fontSize = 18;
             }
 
-            MakeText(cropRt, "FilterLbl", 24f, -180f, 320f, 22f, "PHOTO FILTER (LIVE ON WALL)", 16, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
-            string[] filterLabels = { "Original", "Vivid", "Warm", "Cool", "Mono", "Sepia", "Duotone", "Film Fade" };
-            for (int fl = 0; fl < 8; fl++)
+            MakeText(cropRt, "FilterLbl", 24f, -180f, 420f, 22f, "PHOTO FILTER (PER-PHOTO · LIVE ON WALL)", 15, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
+            string[] filterLabels = { "Orig", "Vivid", "Warm", "Cool", "Mono", "Sepia", "Duo", "Fade", "Paint" };
+            for (int fl = 0; fl < 9; fl++)
             {
                 int filterIdx = fl;
-                int row = fl / 4;
-                int col = fl % 4;
-                _filterBtns[fl] = MakePillButton(cropRt, $"Filter_{fl}", 24f + col * 186f, -204f - row * 40f, 178f, 36f, filterLabels[fl], ColBtn, () =>
+                int row = fl / 5;
+                int col = fl % 5;
+                _filterBtns[fl] = MakePillButton(cropRt, $"Filter_{fl}", 24f + col * 149f, -204f - row * 40f, 143f, 36f, filterLabels[fl], ColBtn, () =>
                 {
                     WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
                     if (f == null || settingsStore == null) return;
-                    f.filterMode = filterIdx;
+                    var pt = f.GetOrCreatePhotoTransform(f.imageFileName);
+                    if (pt != null) pt.filterMode = filterIdx;
+                    else f.filterMode = filterIdx;
                     settingsStore.NotifyChanged(immediateSave: true);
                     pictureFrameManager?.SyncVisualsFromSettings();
                     SyncFramesInspector();
                 }, out _filterTexts[fl]);
-                _filterTexts[fl].fontSize = 17;
+                _filterTexts[fl].fontSize = 16;
             }
 
             _cropZoomSlider = MakeCompactSlider(cropRt, "CropZoom", 24f, -288f, 736f, "Zoom", 1.0f, 4.0f, 1.0f, val =>
@@ -1699,7 +1729,9 @@ namespace CineHDMI.UI
                 if (_suppressCallbacks || settingsStore == null) return;
                 WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
                 if (f == null) return;
-                f.cropZoom = val;
+                var pt = f.GetOrCreatePhotoTransform(f.imageFileName);
+                if (pt != null) pt.cropZoom = val;
+                else f.cropZoom = val;
                 pictureFrameManager?.SyncVisualsFromSettings();
                 SyncFramesCropPreview(f);
                 settingsStore.NotifyChanged();
@@ -1710,7 +1742,9 @@ namespace CineHDMI.UI
                 if (_suppressCallbacks || settingsStore == null) return;
                 WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
                 if (f == null) return;
-                f.cropPanX = val;
+                var pt = f.GetOrCreatePhotoTransform(f.imageFileName);
+                if (pt != null) pt.cropPanX = val;
+                else f.cropPanX = val;
                 pictureFrameManager?.SyncVisualsFromSettings();
                 SyncFramesCropPreview(f);
                 settingsStore.NotifyChanged();
@@ -1721,7 +1755,9 @@ namespace CineHDMI.UI
                 if (_suppressCallbacks || settingsStore == null) return;
                 WallPictureFrame f = pictureFrameManager?.GetSelectedFrame();
                 if (f == null) return;
-                f.cropPanY = val;
+                var pt = f.GetOrCreatePhotoTransform(f.imageFileName);
+                if (pt != null) pt.cropPanY = val;
+                else f.cropPanY = val;
                 pictureFrameManager?.SyncVisualsFromSettings();
                 SyncFramesCropPreview(f);
                 settingsStore.NotifyChanged();
@@ -1995,17 +2031,19 @@ namespace CineHDMI.UI
                 xrUiPointer?.CacheBaseColor(_cropAspectBtns[a]);
             }
 
-            for (int fl = 0; fl < 8; fl++)
+            PhotoFrameTransform curPt = hasSel ? sel.GetOrCreatePhotoTransform(sel.imageFileName) : null;
+            int activeFl = curPt != null ? curPt.filterMode : (hasSel ? sel.filterMode : 0);
+            for (int fl = 0; fl < 9; fl++)
             {
                 if (_filterBtns[fl] == null || _filterBtns[fl].targetGraphic == null) continue;
-                bool activeFilter = hasSel && sel.filterMode == fl;
+                bool activeFilter = hasSel && activeFl == fl;
                 _filterBtns[fl].targetGraphic.color = activeFilter ? ColAccent : ColBtn;
                 xrUiPointer?.CacheBaseColor(_filterBtns[fl]);
             }
 
-            if (_cropZoomSlider != null) { _cropZoomSlider.value = hasSel ? sel.cropZoom : 1.0f; _cropZoomSlider.interactable = hasSel; }
-            if (_cropPanXSlider != null) { _cropPanXSlider.value = hasSel ? sel.cropPanX : 0.0f; _cropPanXSlider.interactable = hasSel; }
-            if (_cropPanYSlider != null) { _cropPanYSlider.value = hasSel ? sel.cropPanY : 0.0f; _cropPanYSlider.interactable = hasSel; }
+            if (_cropZoomSlider != null) { _cropZoomSlider.value = curPt != null ? curPt.cropZoom : (hasSel ? sel.cropZoom : 1.0f); _cropZoomSlider.interactable = hasSel; }
+            if (_cropPanXSlider != null) { _cropPanXSlider.value = curPt != null ? curPt.cropPanX : (hasSel ? sel.cropPanX : 0.0f); _cropPanXSlider.interactable = hasSel; }
+            if (_cropPanYSlider != null) { _cropPanYSlider.value = curPt != null ? curPt.cropPanY : (hasSel ? sel.cropPanY : 0.0f); _cropPanYSlider.interactable = hasSel; }
             if (hasSel) SyncFramesCropPreview(sel);
             else
             {
@@ -2217,6 +2255,7 @@ namespace CineHDMI.UI
 
             if (relightingController != null)
             {
+                RefreshV3DynamicLabels();
                 for (int i = 0; i < AmbilightSampler.ZoneCount; i++)
                 {
                     if (_ambSwatches[i] == null) continue;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using CineHDMI.Ambilight;
 using CineHDMI.Core;
 using CineHDMI.Screen;
+using CineHDMI.Widgets;
 using Meta.XR.MRUtilityKit;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -10,19 +11,20 @@ using UnityEngine.Rendering;
 namespace CineHDMI.Frames
 {
     /// <summary>
-    /// Manages up to 12 hangable wall picture frames with 5 architectural frame styles
-    /// (Borderless, 2.0 cm Rounded Optical Glass, Matte Black, Warm Oak, Gallery White),
-    /// local photo textures, per-frame slideshow, room Ambilight spill tinting, and MRUK wall-snapping placement.
+    /// F-003, F-004, F-011, F-012, F-013, F-015: Manages up to 12 hangable wall picture frames
+    /// (Borderless, 1.0 cm Rounded Optical Glass, Matte Black, Warm Oak, Gallery White),
+    /// per-photo slideshow transforms, Painting filter, room Ambilight spill tinting,
+    /// automatic wall-anchor recalibration, and selection-only contextual orbs.
     /// </summary>
-    public sealed class PictureFrameManager : MonoBehaviour
+    public sealed class PictureFrameManager : MonoBehaviour, ISpatialSelectable
     {
         public const int MaxFrames = 12;
         private const float ModeArmDelay = 0.25f;
         private const float FrameThickness = 0.022f;
         private const float GlassFrontZ = 0.0006f;
-        private const float GlassThickness = 0.020f;
-        private const float GlassBevel = 0.0025f;
-        private const float GlassPhotoOffsetZ = -0.012f; // Back of 2.0cm slab ends at +0.0086m, 3.4mm clear of wall at +0.012m
+        private const float GlassThickness = 0.010f;     // F-013: Slimmer 1.0 cm glass matching cinema screen
+        private const float GlassBevel = 0.0015f;        // 1.5 mm polished micro-bevel
+        private const float GlassPhotoOffsetZ = -0.007f; // Back of 1.0 cm slab ends at +0.0036 m
 
         private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
         private static readonly int CropSTId = Shader.PropertyToID("_CropST");
@@ -58,6 +60,7 @@ namespace CineHDMI.Frames
         [SerializeField] private PhotoLibraryStore photoLibrary;
         [SerializeField] private RelightingController relightingController;
         [SerializeField] private ScreenPlacement screenPlacement;
+        [SerializeField] private RoomAnchorRecalibrator recalibrator;
         [SerializeField] private MRUK mruk;
         [SerializeField] private Material frameMaterial;
         [SerializeField] private Material glassSlabMaterial;
@@ -78,12 +81,18 @@ namespace CineHDMI.Frames
         private float _modeArmTime;
         private float _nextSpillUpdate;
 
+        // ISpatialSelectable
+        public SpatialSelectableKind SelectableKind => SpatialSelectableKind.PictureFrame;
+        public string SelectedItemId => _selectedFrameId;
+        public string SelectedDisplayName => GetSelectedFrame()?.label ?? "Frame";
+
         public string SelectedFrameId => _selectedFrameId;
         public bool IsPlacingFrame => !string.IsNullOrEmpty(_placingFrameId);
         public int FrameCount => settingsStore != null ? settingsStore.Current.pictureFrames.Count : 0;
 
         public event Action<string> OnSelectionChanged;
         public event Action OnFramesListChanged;
+        public event Action<ISpatialSelectable> OnSpatialSelected;
 
         private void Awake()
         {
@@ -91,6 +100,7 @@ namespace CineHDMI.Frames
             if (photoLibrary == null) photoLibrary = FindFirstObjectByType<PhotoLibraryStore>();
             if (relightingController == null) relightingController = FindFirstObjectByType<RelightingController>();
             if (screenPlacement == null) screenPlacement = FindFirstObjectByType<ScreenPlacement>();
+            if (recalibrator == null) recalibrator = FindFirstObjectByType<RoomAnchorRecalibrator>();
             if (mruk == null) mruk = FindFirstObjectByType<MRUK>();
 
             CreateSharedAssets();
@@ -100,11 +110,91 @@ namespace CineHDMI.Frames
         private void OnEnable()
         {
             if (photoLibrary != null) photoLibrary.OnLibraryChanged += SyncVisualsFromSettings;
+            if (recalibrator != null) recalibrator.OnRoomRecalibrated += RecalibrateAllFrames;
         }
 
         private void OnDisable()
         {
             if (photoLibrary != null) photoLibrary.OnLibraryChanged -= SyncVisualsFromSettings;
+            if (recalibrator != null) recalibrator.OnRoomRecalibrated -= RecalibrateAllFrames;
+        }
+
+        public void Deselect()
+        {
+            CancelPlacement();
+            _selectedFrameId = string.Empty;
+            OnSelectionChanged?.Invoke(_selectedFrameId);
+        }
+
+        public Vector3 GetSelectionAnchorPosition()
+        {
+            WallPictureFrame f = GetSelectedFrame();
+            if (f == null || !_runtimes.TryGetValue(f.id, out FrameRuntime rt) || rt.root == null) return transform.position;
+            ComputeFrameGeometryAndCrop(f, out float dispAspect, out _);
+            float h = f.widthMeters / Mathf.Max(0.35f, dispAspect);
+            return rt.root.position - Vector3.up * (h * 0.5f + 0.085f) + f.WallNormal * 0.025f;
+        }
+
+        public Vector3 GetSelectionFacingNormal()
+        {
+            WallPictureFrame f = GetSelectedFrame();
+            return f != null ? f.WallNormal : Vector3.back;
+        }
+
+        public void StartMoveSelected()
+        {
+            if (!string.IsNullOrEmpty(_selectedFrameId)) StartPlaceFrame(_selectedFrameId);
+        }
+
+        public void StartSnapToWallSelected()
+        {
+            if (!string.IsNullOrEmpty(_selectedFrameId)) StartPlaceFrame(_selectedFrameId);
+        }
+
+        public void DeleteSelected()
+        {
+            if (!string.IsNullOrEmpty(_selectedFrameId)) DeleteFrame(_selectedFrameId);
+        }
+
+        /// <summary>F-012: Automatically recalibrates bound frames & migrates legacy v2.0.2 world-space frames.</summary>
+        public void RecalibrateAllFrames()
+        {
+            if (settingsStore == null || recalibrator == null) return;
+            List<WallPictureFrame> list = settingsStore.Current.pictureFrames;
+            bool changed = false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                WallPictureFrame frame = list[i];
+                if (frame == null) continue;
+                if (frame.hasWallBinding)
+                {
+                    if (recalibrator.ResolveWallPose(
+                        frame.wallAnchorUuid, frame.localWallX, frame.localWallY, 0.012f,
+                        frame.Position, frame.WallNormal, out Vector3 rPos, out Vector3 rNorm))
+                    {
+                        frame.Position = rPos;
+                        frame.WallNormal = rNorm;
+                        changed = true;
+                    }
+                }
+                else
+                {
+                    // Legacy v2.0.2 migration: bind existing world-space frame to nearest wall anchor
+                    if (recalibrator.BindToWall(frame.Position, frame.WallNormal, out string uuid, out float lx, out float ly))
+                    {
+                        frame.wallAnchorUuid = uuid;
+                        frame.localWallX = lx;
+                        frame.localWallY = ly;
+                        frame.hasWallBinding = true;
+                        changed = true;
+                    }
+                }
+            }
+            if (changed)
+            {
+                SyncVisualsFromSettings();
+                settingsStore.NotifyChanged(immediateSave: false);
+            }
         }
 
         private void OnDestroy()
@@ -180,11 +270,14 @@ namespace CineHDMI.Frames
             return tex;
         }
 
-        public void SelectFrame(string id)
+        public void SelectFrame(string id, bool raiseSpatialEvent = false)
         {
-            if (_selectedFrameId == id) return;
             _selectedFrameId = id ?? string.Empty;
             OnSelectionChanged?.Invoke(_selectedFrameId);
+            if (raiseSpatialEvent && FindFrame(_selectedFrameId) != null)
+            {
+                OnSpatialSelected?.Invoke(this);
+            }
         }
 
         public WallPictureFrame GetSelectedFrame()
@@ -245,12 +338,27 @@ namespace CineHDMI.Frames
             }
 
             float zoom = frame != null ? Mathf.Clamp(frame.cropZoom, 1.0f, 4.0f) : 1.0f;
+            float panX = frame != null ? Mathf.Clamp(frame.cropPanX, -1f, 1f) : 0f;
+            float panY = frame != null ? Mathf.Clamp(frame.cropPanY, -1f, 1f) : 0f;
+            // F-003: Per-photo transform overrides inside this frame
+            if (frame != null && !string.IsNullOrEmpty(frame.imageFileName) && frame.photoTransforms != null)
+            {
+                for (int i = 0; i < frame.photoTransforms.Count; i++)
+                {
+                    var pt = frame.photoTransforms[i];
+                    if (pt != null && string.Equals(pt.fileName, frame.imageFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        zoom = Mathf.Clamp(pt.cropZoom, 1.0f, 4.0f);
+                        panX = Mathf.Clamp(pt.cropPanX, -1f, 1f);
+                        panY = Mathf.Clamp(pt.cropPanY, -1f, 1f);
+                        break;
+                    }
+                }
+            }
             float scaleX = baseScaleX / zoom;
             float scaleY = baseScaleY / zoom;
             float maxOffX = (1f - scaleX) * 0.5f;
             float maxOffY = (1f - scaleY) * 0.5f;
-            float panX = frame != null ? Mathf.Clamp(frame.cropPanX, -1f, 1f) : 0f;
-            float panY = frame != null ? Mathf.Clamp(frame.cropPanY, -1f, 1f) : 0f;
             float offX = maxOffX + panX * maxOffX;
             float offY = maxOffY + panY * maxOffY;
             cropST = new Vector4(scaleX, scaleY, offX, offY);
@@ -694,11 +802,24 @@ namespace CineHDMI.Frames
             float cornerRadiusMeters = Mathf.Clamp(h * CurvedScreenMesh.CornerRadiusRatio, 0.006f, Mathf.Min(w, h) * 0.20f);
             float cornerRadiusNorm = glass ? (cornerRadiusMeters / Mathf.Max(h, 0.01f)) : 0f;
 
+            int activeFilter = frame.filterMode;
+            if (!string.IsNullOrEmpty(frame.imageFileName) && frame.photoTransforms != null)
+            {
+                for (int i = 0; i < frame.photoTransforms.Count; i++)
+                {
+                    var pt = frame.photoTransforms[i];
+                    if (pt != null && string.Equals(pt.fileName, frame.imageFileName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        activeFilter = Mathf.Clamp(pt.filterMode, 0, 8);
+                        break;
+                    }
+                }
+            }
             rt.photoMpb.SetTexture(MainTexId, photoTex);
             rt.photoMpb.SetVector(CropSTId, cropST);
             rt.photoMpb.SetColor(BaseColorId, Color.white);
             rt.photoMpb.SetFloat(AmbilightGlowId, frame.ambilightGlow);
-            rt.photoMpb.SetFloat(FilterModeId, frame.filterMode);
+            rt.photoMpb.SetFloat(FilterModeId, activeFilter);
             rt.photoMpb.SetFloat(MaterialModeId, 0f);
             rt.photoMpb.SetFloat(CornerRadiusId, cornerRadiusNorm);
             rt.photoMpb.SetFloat(FrameAspectId, displayAspect);
@@ -934,6 +1055,13 @@ namespace CineHDMI.Frames
                     bool confirmKey = OVRInput.GetDown(OVRInput.RawButton.A);
                     if ((selectDown || confirmKey) && Time.unscaledTime >= _modeArmTime)
                     {
+                        if (recalibrator != null && recalibrator.BindToWall(frame.Position, frame.WallNormal, out string uuid, out float lx, out float ly))
+                        {
+                            frame.wallAnchorUuid = uuid;
+                            frame.localWallX = lx;
+                            frame.localWallY = ly;
+                            frame.hasWallBinding = true;
+                        }
                         _placingFrameId = null;
                         settingsStore?.NotifyChanged(immediateSave: true);
                         screenPlacement?.ShowDockNotice($"{frame.label} hung!");
@@ -974,7 +1102,7 @@ namespace CineHDMI.Frames
                 _hoveredFrameId = bestId;
                 hitFrame = true;
                 hitPoint = bestHit;
-                if (selectDown) SelectFrame(bestId);
+                if (selectDown) SelectFrame(bestId, raiseSpatialEvent: true);
             }
         }
     }

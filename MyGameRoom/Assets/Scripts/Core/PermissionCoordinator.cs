@@ -124,5 +124,25 @@ namespace CineHDMI.Core
 #else
         public void RequestMissingPermissions() { }
 #endif
+
+        public void RequestMediaStoragePermission(Action<bool> onComplete)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Android 13+ (Quest 3 Horizon OS) uses READ_MEDIA_VIDEO; older falls back to READ_EXTERNAL_STORAGE.
+            string perm = "android.permission.READ_MEDIA_VIDEO";
+            if (Permission.HasUserAuthorizedPermission(perm))
+            {
+                onComplete?.Invoke(true);
+                return;
+            }
+            var cb = new PermissionCallbacks();
+            cb.PermissionGranted += _ => onComplete?.Invoke(true);
+            cb.PermissionDenied += _ => onComplete?.Invoke(false);
+            cb.PermissionDeniedAndDontAskAgain += _ => onComplete?.Invoke(false);
+            Permission.RequestUserPermission(perm, cb);
+#else
+            onComplete?.Invoke(true);
+#endif
+        }
     }
 }

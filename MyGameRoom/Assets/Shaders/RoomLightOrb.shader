@@ -77,17 +77,34 @@ Shader "MyGameRoom/RoomLightOrb"
                 half3 N = normalize(input.normalWS);
                 half3 V = normalize(GetWorldSpaceViewDir(input.positionWS));
                 half ndv = saturate(dot(N, V));
-                half fresnel = pow(1.0h - ndv, 2.4h);
-                half core = pow(ndv, 1.8h);
+                half fresnel = pow(1.0h - ndv, 2.2h);
+                half core = pow(ndv, 1.6h);
 
-                half3 baseCol = max(_LightColor.rgb, half3(0.06h, 0.06h, 0.08h));
-                half intensity = 0.65h + _GlowStrength * 0.55h + _HoverAmount * 0.35h;
+                // F-008: Color-synced glass fixture — preserve rich saturated hue instead of washing to white
+                half3 rawCol = max(_LightColor.rgb, half3(0.03h, 0.03h, 0.05h));
+                half peak = max(rawCol.r, max(rawCol.g, rawCol.b));
+                half3 vividHue = rawCol / max(peak, 0.08h);
+                half3 saturatedTint = lerp(rawCol, vividHue, 0.65h);
 
-                half3 col = lerp(baseCol * intensity, half3(1.0h, 1.0h, 1.0h), core * 0.52h);
-                col += half3(0.75h, 0.62h, 1.0h) * (fresnel * (_SelectedAmount * 0.95h + _HoverAmount * 0.45h));
-                col += baseCol * (fresnel * 0.55h);
+                half intensity = 0.52h + _GlowStrength * 0.42h + _HoverAmount * 0.25h;
+                // Luminous colored inner glass core + subtle bright center tint (not pure white blowout)
+                half3 innerCore = saturatedTint * (intensity * (0.85h + core * 0.45h));
+                half3 edgeGlass = vividHue * (0.48h + intensity * 0.52h);
 
-                half alpha = saturate(0.72h + core * 0.22h + fresnel * 0.25h + _SelectedAmount * 0.12h);
+                // Dual specular catchlights for polished Apple-glass orb/stick surface
+                half3 L1 = normalize(half3(-0.35h, 0.85h, -0.45h));
+                half3 L2 = normalize(half3(0.45h, -0.40h, -0.78h));
+                half spec1 = pow(saturate(dot(N, normalize(L1 + V))), 96.0h) * 0.42h;
+                half spec2 = pow(saturate(dot(N, normalize(L2 + V))), 28.0h) * 0.14h;
+
+                half3 col = lerp(edgeGlass, innerCore, core);
+                // Soft color-preserving HDR rolloff keeps reds/blues/cyans deeply colored even at high glow
+                half colMax = max(col.r, max(col.g, col.b));
+                col *= (colMax / (1.0h + colMax * 0.65h)) / max(colMax, 1e-4h);
+                col += (half3(0.95h, 0.97h, 1.0h) * 0.45h + vividHue * 0.55h) * (spec1 + spec2);
+                col += lerp(vividHue, half3(0.75h, 0.62h, 1.0h), 0.45h) * (fresnel * (_SelectedAmount * 0.85h + _HoverAmount * 0.40h));
+
+                half alpha = saturate(0.76h + core * 0.18h + fresnel * 0.22h + _SelectedAmount * 0.10h);
 
                 #if defined(HARD_OCCLUSION) || defined(SOFT_OCCLUSION)
                     const float4 depthSpace = mul(_EnvironmentDepthReprojectionMatrices[unity_StereoEyeIndex], float4(input.positionWS, 1.0));

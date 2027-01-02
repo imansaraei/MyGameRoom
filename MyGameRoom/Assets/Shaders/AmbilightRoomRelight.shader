@@ -27,7 +27,7 @@ Shader "CineHDMI/AmbilightRoomRelight"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile _ HARD_OCCLUSION SOFT_OCCLUSION
-            #pragma multi_compile _ EXTRA_LIGHTS_4 EXTRA_LIGHTS_14
+            #pragma multi_compile _ LIGHT_TIER_8 LIGHT_TIER_14 LIGHT_TIER_24
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.meta.xr.sdk.core/Shaders/EnvironmentDepth/URP/EnvironmentOcclusionURP.hlsl"
@@ -38,14 +38,16 @@ Shader "CineHDMI/AmbilightRoomRelight"
                 float _EnvironmentDepthBias;
             CBUFFER_END
 
-            // Unified 24-slot light arrays compiled into 3 static unrolled tiers (10 / 14 / 24)
-            // so Adreno GPUs get full register unrolling and zero indirect constant-buffer indexing.
-            #if defined(EXTRA_LIGHTS_14)
+            // Unified 24-slot light arrays compiled into 4 static unrolled tiers (4 / 8 / 14 / 24)
+            // F-016: Default is 4 screen-edge Ambilight points (TL/TR/BR/BL) for minimum GPU cost.
+            #if defined(LIGHT_TIER_24)
                 #define AMBILIGHT_COUNT 24
-            #elif defined(EXTRA_LIGHTS_4)
+            #elif defined(LIGHT_TIER_14)
                 #define AMBILIGHT_COUNT 14
+            #elif defined(LIGHT_TIER_8)
+                #define AMBILIGHT_COUNT 8
             #else
-                #define AMBILIGHT_COUNT 10
+                #define AMBILIGHT_COUNT 4
             #endif
 
             float4 _AmbilightPosRange[24]; // xyz = world position, w = range

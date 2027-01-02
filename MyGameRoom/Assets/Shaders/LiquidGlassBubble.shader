@@ -37,12 +37,12 @@ Shader "CineHDMI/LiquidGlassBubble"
             CBUFFER_START(UnityPerMaterial)
                 half4 _GlassTint;
                 half4 _EdgeTint;
-                half4 _HoverColor;
                 half4 _ActiveColor;
                 float _EnvironmentDepthBias;
             CBUFFER_END
 
             UNITY_INSTANCING_BUFFER_START(BubbleProps)
+                UNITY_DEFINE_INSTANCED_PROP(half4, _HoverColor)
                 UNITY_DEFINE_INSTANCED_PROP(half, _HoverAmount)
                 UNITY_DEFINE_INSTANCED_PROP(half, _ActiveAmount)
             UNITY_INSTANCING_BUFFER_END(BubbleProps)
@@ -86,6 +86,7 @@ Shader "CineHDMI/LiquidGlassBubble"
 
                 half hover = UNITY_ACCESS_INSTANCED_PROP(BubbleProps, _HoverAmount);
                 half active = UNITY_ACCESS_INSTANCED_PROP(BubbleProps, _ActiveAmount);
+                half4 hoverCol = UNITY_ACCESS_INSTANCED_PROP(BubbleProps, _HoverColor);
 
                 half3 N = normalize(input.normalWS);
                 half3 V = normalize(GetWorldSpaceViewDir(input.positionWS));
@@ -103,7 +104,7 @@ Shader "CineHDMI/LiquidGlassBubble"
                 half spec2 = pow(saturate(dot(N, normalize(L2 + V))), 24.0h) * 0.42h;
 
                 half tintStrength = saturate(hover * 0.82h + active * 0.90h);
-                half3 stateColor = lerp(_HoverColor.rgb, _ActiveColor.rgb, active);
+                half3 stateColor = lerp(hoverCol.rgb, _ActiveColor.rgb, active);
                 half3 bodyTint = lerp(_GlassTint.rgb, stateColor, tintStrength * lerp(0.55h, 1.0h, lowerPool));
 
                 half baseAlpha = lerp(0.14h, 0.42h, tintStrength * lerp(0.45h, 1.0h, lowerPool));

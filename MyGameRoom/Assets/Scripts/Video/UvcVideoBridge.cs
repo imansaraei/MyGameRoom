@@ -35,6 +35,9 @@ namespace CineHDMI.Video
         [DllImport(NativeLib)] private static extern int QuestUvc_IsVulkanUploadActive();
         [DllImport(NativeLib)] private static extern ulong QuestUvc_GetUploadedFrameCount();
         [DllImport(NativeLib)] private static extern ulong QuestUvc_GetCapturedFrameSequence();
+        [DllImport(NativeLib)] private static extern int QuestUvc_GetVideoWidth();
+        [DllImport(NativeLib)] private static extern int QuestUvc_GetVideoHeight();
+        [DllImport(NativeLib)] private static extern int QuestUvc_GetPackedPixelFormat();
         [DllImport(NativeLib)] private static extern int QuestUvc_CopyLatestFrame(IntPtr dstPtr, int dstBytes, out int outWidth, out int outHeight, out ulong outSeq);
 
         private AndroidJavaObject _session;
@@ -42,8 +45,11 @@ namespace CineHDMI.Video
 #endif
 
         private Texture2D _videoTexture;
+        private RenderTexture _rgbaBlitRt;
         private int _texWidth;
         private int _texHeight;
+        private int _stagingWidth;
+        private int _packedPixelFormat; // 0=RGBA, 1=YUYV, 2=UYVY
 #if UNITY_ANDROID && !UNITY_EDITOR
         private ulong _lastCpuSeq;
         private bool _initialized;
@@ -61,6 +67,8 @@ namespace CineHDMI.Video
         public bool IsVulkanReady { get; private set; }
         public bool IsVulkanUploadActive { get; private set; }
         public bool IsAudioMuted { get; private set; }
+        public int PackedPixelFormat => _packedPixelFormat;
+        public bool IsPackedYuy2 => _packedPixelFormat == 1 || _packedPixelFormat == 2;
 
         public Texture CurrentTexture => _videoTexture;
         public bool IsLiveSignal => State == UvcSessionState.Streaming && _videoTexture != null;
@@ -68,6 +76,34 @@ namespace CineHDMI.Video
         public int Width => _texWidth;
         public int Height => _texHeight;
         public string SourceLabel => IsLiveSignal ? $"HDMI {VideoFormatLabel}" : StatusMessage;
+
+        /// <summary>
+        /// Converts the packed half-width YUY2/UYVY GPU texture into a full-width RGBA RenderTexture
+        /// using the Yuy2ToRgbaBlit shader (used only when OVROverlay or AmbilightSampler requests RGBA).
+        /// </summary>
+        public Texture GetRgbaTextureForOverlayOrSampling(Material yuy2BlitMat, bool flipY = false)
+        {
+            if (_videoTexture == null) return null;
+            if (!IsPackedYuy2 || yuy2BlitMat == null) return _videoTexture;
+
+            int w = Mathf.Max(2, _texWidth);
+            int h = Mathf.Max(2, _texHeight);
+            if (_rgbaBlitRt == null || _rgbaBlitRt.width != w || _rgbaBlitRt.height != h)
+            {
+                if (_rgbaBlitRt != null) _rgbaBlitRt.Release();
+                _rgbaBlitRt = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
+                {
+                    name = $"UvcRgbaBlit_{w}x{h}",
+                    filterMode = FilterMode.Bilinear,
+                    wrapMode = TextureWrapMode.Clamp
+                };
+                _rgbaBlitRt.Create();
+            }
+            yuy2BlitMat.SetFloat("_UvcYuy2SwapUV", _packedPixelFormat == 2 ? 1f : 0f);
+            yuy2BlitMat.SetFloat("_FlipY", flipY ? 1f : 0f);
+            Graphics.Blit(_videoTexture, _rgbaBlitRt, yuy2BlitMat);
+            return _rgbaBlitRt;
+        }
 
         public void InitializeSession()
         {
@@ -149,7 +185,8 @@ namespace CineHDMI.Video
 
             if (State == UvcSessionState.Streaming && _texWidth > 0 && _texHeight > 0)
             {
-                EnsureTexture(_texWidth, _texHeight);
+                int targetStagingW = IsPackedYuy2 ? (_texWidth / 2) : _texWidth;
+                EnsureTexture(targetStagingW, _texHeight, _texWidth, _packedPixelFormat);
                 if (IsVulkanReady && _renderEventFunc != IntPtr.Zero)
                 {
                     GL.IssuePluginEvent(_renderEventFunc, EventUploadFrame);
@@ -181,11 +218,14 @@ namespace CineHDMI.Video
 
                 int w = _session.Call<int>("getConfiguredWidth");
                 int h = _session.Call<int>("getConfiguredHeight");
-                if (w > 0 && h > 0 && (w != _texWidth || h != _texHeight))
+                int packed = QuestUvc_GetPackedPixelFormat();
+                int stW = (packed == 1 || packed == 2) && (w % 2 == 0) ? (w / 2) : w;
+                if (w > 0 && h > 0 && (w != _texWidth || h != _texHeight || stW != _stagingWidth || packed != _packedPixelFormat))
                 {
                     _texWidth = w;
                     _texHeight = h;
-                    EnsureTexture(w, h);
+                    _packedPixelFormat = packed;
+                    EnsureTexture(stW, h, w, packed);
                 }
             }
             catch (Exception ex)
@@ -208,9 +248,10 @@ namespace CineHDMI.Video
         }
 #endif
 
-        private void EnsureTexture(int width, int height)
+        private void EnsureTexture(int stagingWidth, int height, int logicalWidth, int packedFormat)
         {
-            if (_videoTexture != null && _videoTexture.width == width && _videoTexture.height == height)
+            bool isPacked = packedFormat == 1 || packedFormat == 2;
+            if (_videoTexture != null && _videoTexture.width == stagingWidth && _videoTexture.height == height && _packedPixelFormat == packedFormat)
             {
                 return;
             }
@@ -218,20 +259,23 @@ namespace CineHDMI.Video
             {
                 Destroy(_videoTexture);
             }
-            _videoTexture = new Texture2D(width, height, TextureFormat.RGBA32, false, false)
+            // Linear=true + Point filtering for packed YUY2/UYVY so GPU unpacks exact Y/U/V macropixel bytes.
+            _videoTexture = new Texture2D(stagingWidth, height, TextureFormat.RGBA32, false, isPacked)
             {
-                name = $"LiveUvcTexture_{width}x{height}",
+                name = isPacked ? $"LiveUvcYuy2_{logicalWidth}x{height}" : $"LiveUvcTexture_{logicalWidth}x{height}",
                 wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear,
-                anisoLevel = 8
+                filterMode = isPacked ? FilterMode.Point : FilterMode.Bilinear,
+                anisoLevel = isPacked ? 1 : 8
             };
             _videoTexture.Apply(false, false);
-            _texWidth = width;
+            _stagingWidth = stagingWidth;
+            _texWidth = logicalWidth;
             _texHeight = height;
+            _packedPixelFormat = packedFormat;
 #if UNITY_ANDROID && !UNITY_EDITOR
             _lastCpuSeq = 0;
-            QuestUvc_SetTargetTexture(_videoTexture.GetNativeTexturePtr(), width, height);
-            Debug.Log($"[UvcVideoBridge] Created target texture {width}x{height} ptr={_videoTexture.GetNativeTexturePtr()}");
+            QuestUvc_SetTargetTexture(_videoTexture.GetNativeTexturePtr(), stagingWidth, height);
+            Debug.Log($"[UvcVideoBridge] Created target texture staging={stagingWidth}x{height} logical={logicalWidth}x{height} packed={packedFormat}");
 #endif
         }
 
@@ -243,6 +287,12 @@ namespace CineHDMI.Video
             _session?.Dispose();
             _session = null;
 #endif
+            if (_rgbaBlitRt != null)
+            {
+                _rgbaBlitRt.Release();
+                Destroy(_rgbaBlitRt);
+                _rgbaBlitRt = null;
+            }
             if (_videoTexture != null)
             {
                 Destroy(_videoTexture);

@@ -102,43 +102,47 @@ Shader "CineHDMI/SpatialGlassPanel"
                 half spec2 = pow(saturate(dot(N, H2)), shininess * 0.55h) * 0.35h;
                 half spec = spec1 + spec2;
 
-                // Distance to panel perimeter in UV space
+                // F-005: Apple visionOS frosted glass panel — crisp bevel, subtle frost grain,
+                // balanced dark-neutral readability scrim so text stays razor-sharp in bright & dark rooms.
                 float2 edgeDist = min(input.uv, 1.0 - input.uv);
                 float minEdge = min(edgeDist.x, edgeDist.y);
 
-                // Crystal-clear Fluid Glass front/back face (no heavy dark navy scrim!)
-                half diagSheen = saturate(input.uv.y * 0.58h + (1.0h - input.uv.x) * 0.42h);
-                half sheenBand = smoothstep(0.46h, 0.99h, diagSheen) * 0.14h;
-                half lowerWarm = smoothstep(0.32h, 0.0h, input.uv.y) * 0.06h;
+                // Subtle static frost micro-grain (zero cost, breaks up banding)
+                float grain = frac(sin(dot(floor(input.uv * 420.0), float2(12.9898, 78.233))) * 43758.5453) - 0.5;
+                half frost = (half)grain * 0.018h;
 
-                // Brilliant white top/top-left inner rim + delicate darker outer meniscus contour
-                half topBias = lerp(0.35h, 1.25h, input.uv.y);
-                half whiteInnerRim = smoothstep(0.018, 0.0025, minEdge) * smoothstep(0.0002, 0.003, minEdge) * faceFactor * topBias;
-                half outerContour = smoothstep(0.006, 0.0, minEdge) * faceFactor;
+                half diagSheen = saturate(input.uv.y * 0.62h + (1.0h - input.uv.x) * 0.38h);
+                half sheenBand = smoothstep(0.42h, 0.99h, diagSheen) * 0.16h;
+                half innerSoftDepth = smoothstep(0.0, 0.22, minEdge);
 
-                // Subtle prismatic dispersion whisper (lavender-pink <-> mint-cyan) along glass edge
-                half3 prism = lerp(half3(0.84h, 0.72h, 0.98h), half3(0.68h, 0.96h, 0.84h), input.uv.x);
-                half edgePrismMask = smoothstep(0.025, 0.0, minEdge) * 0.25h;
+                // VisionOS top-weighted specular hairline + outer separation contour
+                half topBias = lerp(0.42h, 1.35h, input.uv.y);
+                half whiteInnerRim = smoothstep(0.015, 0.0020, minEdge) * smoothstep(0.0002, 0.0028, minEdge) * faceFactor * topBias;
+                half outerContour = smoothstep(0.0055, 0.0, minEdge) * faceFactor;
 
-                half3 faceRgb = _GlassTint.rgb * (0.76h + sheenBand + fresnel * 0.25h + lowerWarm)
-                              + _EdgeTint.rgb * (whiteInnerRim * 0.92h)
+                // Subtle prismatic dispersion whisper on the polished 1.0 cm chamfer edge
+                half3 prism = lerp(half3(0.84h, 0.80h, 0.98h), half3(0.76h, 0.95h, 0.92h), input.uv.x);
+                half edgePrismMask = smoothstep(0.022, 0.0, minEdge) * 0.22h;
+
+                // Cool slate-frost body ensures crisp contrast for light & muted controls over sunlit walls
+                half3 frostBody = lerp(half3(0.11h, 0.125h, 0.165h), _GlassTint.rgb * 0.38h, 0.32h + sheenBand);
+                half3 faceRgb = frostBody * (0.94h + innerSoftDepth * 0.12h + frost)
+                              + _EdgeTint.rgb * (whiteInnerRim * 0.88h + fresnel * 0.14h)
                               + prism * (edgePrismMask * sideFactor);
 
-                // Cut-glass 2.0 cm edge & 45-degree micro-bevels with delicate iridescent dispersion
-                half3 edgeBase = lerp(_GlassTint.rgb, prism, 0.32h);
-                half3 edgeRgb = edgeBase * (0.62h + 0.28h * fresnel) + _EdgeTint.rgb * spec * 1.25h;
+                half3 edgeBase = lerp(_GlassTint.rgb * 0.82h, prism, 0.28h);
+                half3 edgeRgb = edgeBase * (0.68h + 0.30h * fresnel) + _EdgeTint.rgb * spec * 1.15h;
 
-                half faceAlpha = saturate(_BaseOpacity + sheenBand * 0.35h + fresnel * 0.24h + whiteInnerRim * 0.56h);
-                // Add subtle darker meniscus outline at the very outer border for crisp separation over bright rooms
-                half3 contourRgb = half3(0.22h, 0.25h, 0.32h);
-                half contourA = outerContour * 0.16h;
+                half faceAlpha = saturate(max(_BaseOpacity, 0.56h) + sheenBand * 0.18h + fresnel * 0.16h + whiteInnerRim * 0.42h);
+                half3 contourRgb = half3(0.04h, 0.05h, 0.08h);
+                half contourA = outerContour * 0.28h;
 
-                half edgeAlpha = saturate(lerp(_BaseOpacity + 0.10h, _EdgeOpacity, saturate(fresnel * 0.85h + sideFactor * 0.45h)) + spec * 0.65h);
+                half edgeAlpha = saturate(lerp(0.54h, max(_EdgeOpacity, 0.80h), saturate(fresnel * 0.78h + sideFactor * 0.50h)) + spec * 0.55h);
                 half alpha = saturate(lerp(faceAlpha, edgeAlpha, sideFactor) + contourA);
 
                 half3 rgb = lerp(faceRgb * faceAlpha, edgeRgb * edgeAlpha, sideFactor)
                           + contourRgb * contourA
-                          + spec * 0.40h * _EdgeTint.rgb;
+                          + spec * 0.38h * _EdgeTint.rgb;
 
                 half4 finalColor = half4(rgb, alpha);
                 META_DEPTH_OCCLUDE_OUTPUT_PREMULTIPLY(input, finalColor, _EnvironmentDepthBias);

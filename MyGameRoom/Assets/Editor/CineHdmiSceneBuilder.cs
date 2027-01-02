@@ -11,6 +11,7 @@ using CineHDMI.Occlusion;
 using CineHDMI.Screen;
 using CineHDMI.UI;
 using CineHDMI.Video;
+using CineHDMI.Widgets;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
@@ -40,9 +41,10 @@ namespace CineHDMI.Editor
         private const string RelightingMatPath = "Assets/Materials/AmbilightRelightingMat.mat";
         private const string RoomLightOrbMatPath = "Assets/Materials/RoomLightOrbMat.mat";
         private const string PictureFrameMatPath = "Assets/Materials/PictureFrameMat.mat";
+        private const string Yuy2BlitMatPath = "Assets/Materials/Yuy2ToRgbaBlitMat.mat";
         private const string RegularFontPath = "Assets/Fonts/Inter-Regular.ttf";
         private const string BoldFontPath = "Assets/Fonts/Roboto-Bold.ttf";
-        private const string ApkOutputPath = "Builds/MyGameRoom-v2.0.2.apk";
+        private const string ApkOutputPath = "Builds/MyCave-v3.0.0.apk";
 
         [MenuItem("MyGameRoom/Setup Project & Build Scene")]
         public static void SetupAndBuildScene()
@@ -112,10 +114,10 @@ namespace CineHDMI.Editor
             }
 
             PlayerSettings.companyName = "Iman Saraei";
-            PlayerSettings.productName = "My Game Room";
+            PlayerSettings.productName = "My Cave";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.mygameroom.app");
-            PlayerSettings.bundleVersion = "2.0.2";
-            PlayerSettings.Android.bundleVersionCode = 7;
+            PlayerSettings.bundleVersion = "3.0.0";
+            PlayerSettings.Android.bundleVersionCode = 8;
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -523,6 +525,25 @@ namespace CineHDMI.Editor
             var frameMat = new Material(frameShader);
             AssetDatabase.CreateAsset(frameMat, PictureFrameMatPath);
 
+            var yuy2BlitShader = Shader.Find("MyCave/Yuy2ToRgbaBlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var yuy2BlitMat = new Material(yuy2BlitShader);
+            AssetDatabase.CreateAsset(yuy2BlitMat, Yuy2BlitMatPath);
+
+            var powerTelemetry = systems.AddComponent<PowerTelemetryReader>();
+            var recalibrator = systems.AddComponent<RoomAnchorRecalibrator>();
+            var dlnaClient = systems.AddComponent<DlnaClient>();
+            var localScanner = systems.AddComponent<LocalMovieScanner>();
+            var movieSrcGo = new GameObject("MoviePlayerSource");
+            movieSrcGo.transform.SetParent(systems.transform, false);
+            movieSrcGo.AddComponent<AudioSource>();
+            movieSrcGo.AddComponent<UnityEngine.Video.VideoPlayer>();
+            var movieSource = movieSrcGo.AddComponent<MoviePlayerSource>();
+            var browserSource = systems.AddComponent<WebBrowserSource>();
+            var mediaSourceMgr = systems.AddComponent<MediaSourceManager>();
+            var widgetMgr = systems.AddComponent<RoomWidgetManager>();
+            var ctxOverlay = systems.AddComponent<ContextualWidgetOverlay>();
+            var onboardingCtrl = systems.AddComponent<OnboardingController>();
+
             var ambSampler = systems.AddComponent<AmbilightSampler>();
             var roomLightMgr = systems.AddComponent<RoomLightManager>();
             var relightCtrl = systems.AddComponent<RelightingController>();
@@ -531,6 +552,30 @@ namespace CineHDMI.Editor
             var frameMgr = systems.AddComponent<PictureFrameManager>();
             var panelCtrl = systems.AddComponent<SettingsPanelController>();
             var perfHud = systems.AddComponent<PerformanceHud>();
+
+            WireSerialized(mediaSourceMgr, "settingsStore", settingsStore);
+            WireSerialized(mediaSourceMgr, "uvcBridge", uvcBridge);
+            WireSerialized(mediaSourceMgr, "movieSource", movieSource);
+            WireSerialized(mediaSourceMgr, "browserSource", browserSource);
+            WireSerialized(mediaSourceMgr, "dlnaClient", dlnaClient);
+            WireSerialized(mediaSourceMgr, "localScanner", localScanner);
+
+            WireSerialized(widgetMgr, "settingsStore", settingsStore);
+            WireSerialized(widgetMgr, "powerTelemetry", powerTelemetry);
+            WireSerialized(widgetMgr, "recalibrator", recalibrator);
+            WireSerialized(widgetMgr, "screenPlacement", screenPlacement);
+            WireSerialized(widgetMgr, "glassMaterial", glassMat);
+            WireSerialized(widgetMgr, "mruk", mruk);
+            WireSerialized(widgetMgr, "font", boldFont);
+
+            WireSerialized(ctxOverlay, "settingsStore", settingsStore);
+            WireSerialized(ctxOverlay, "frameManager", frameMgr);
+            WireSerialized(ctxOverlay, "lightManager", roomLightMgr);
+            WireSerialized(ctxOverlay, "widgetManager", widgetMgr);
+
+            WireSerialized(onboardingCtrl, "settingsStore", settingsStore);
+            WireSerialized(onboardingCtrl, "screenPlacement", screenPlacement);
+            WireSerialized(onboardingCtrl, "font", boldFont);
 
             WireSerialized(permCoord, "uvcBridge", uvcBridge);
             WireSerialized(mockSource, "testPatternShader", Shader.Find("CineHDMI/TestPatternVideo"));
@@ -546,6 +591,10 @@ namespace CineHDMI.Editor
             WireSerialized(uiPointer, "bubbleDock", bubbleDock);
             WireSerialized(uiPointer, "roomLightManager", roomLightMgr);
             WireSerialized(uiPointer, "pictureFrameManager", frameMgr);
+            WireSerialized(uiPointer, "roomWidgetManager", widgetMgr);
+            WireSerialized(uiPointer, "contextualOverlay", ctxOverlay);
+            WireSerialized(uiPointer, "mediaSourceManager", mediaSourceMgr);
+            WireSerialized(uiPointer, "onboardingController", onboardingCtrl);
 
             WireSerialized(screenPlacement, "screenRoot", screenRoot.transform);
             WireSerialized(screenPlacement, "screenRenderer", screenRenderer);
@@ -561,6 +610,8 @@ namespace CineHDMI.Editor
             WireSerialized(screenPlacement, "permissionCoordinator", permCoord);
             WireSerialized(screenPlacement, "xrUiPointer", uiPointer);
             WireSerialized(screenPlacement, "mruk", mruk);
+            WireSerialized(screenPlacement, "recalibrator", recalibrator);
+            WireSerialized(screenPlacement, "mediaSourceManager", mediaSourceMgr);
 
             WireSerialized(occlusionCtrl, "depthManager", depthManager);
             WireSerialized(occlusionCtrl, "settingsStore", settingsStore);
@@ -576,10 +627,13 @@ namespace CineHDMI.Editor
 
             WireSerialized(ambSampler, "settingsStore", settingsStore);
             WireSerialized(ambSampler, "screenPlacement", screenPlacement);
+            WireSerialized(ambSampler, "uvcBridge", uvcBridge);
+            WireSerialized(ambSampler, "yuy2BlitMaterial", yuy2BlitMat);
 
             WireSerialized(roomLightMgr, "settingsStore", settingsStore);
             WireSerialized(roomLightMgr, "screenPlacement", screenPlacement);
             WireSerialized(roomLightMgr, "sampler", ambSampler);
+            WireSerialized(roomLightMgr, "recalibrator", recalibrator);
             WireSerialized(roomLightMgr, "orbMaterial", orbMat);
             WireSerialized(roomLightMgr, "mruk", mruk);
 
@@ -597,6 +651,7 @@ namespace CineHDMI.Editor
             WireSerialized(frameMgr, "photoLibrary", photoLib);
             WireSerialized(frameMgr, "relightingController", relightCtrl);
             WireSerialized(frameMgr, "screenPlacement", screenPlacement);
+            WireSerialized(frameMgr, "recalibrator", recalibrator);
             WireSerialized(frameMgr, "mruk", mruk);
             WireSerialized(frameMgr, "frameMaterial", frameMat);
             WireSerialized(frameMgr, "glassSlabMaterial", bezelMat);
@@ -617,6 +672,11 @@ namespace CineHDMI.Editor
             WireSerialized(panelCtrl, "uvcBridge", uvcBridge);
             WireSerialized(panelCtrl, "permissionCoordinator", permCoord);
             WireSerialized(panelCtrl, "xrUiPointer", uiPointer);
+            WireSerialized(panelCtrl, "mediaSourceManager", mediaSourceMgr);
+            WireSerialized(panelCtrl, "powerTelemetry", powerTelemetry);
+            WireSerialized(panelCtrl, "roomRecalibrator", recalibrator);
+            WireSerialized(panelCtrl, "roomWidgetManager", widgetMgr);
+            WireSerialized(panelCtrl, "onboardingController", onboardingCtrl);
 
             WireSerialized(bubbleDock, "screenPlacement", screenPlacement);
             WireSerialized(bubbleDock, "settingsPanelController", panelCtrl);
