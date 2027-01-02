@@ -20,6 +20,7 @@ namespace CineHDMI.UI
         [SerializeField] private RoomWidgetManager widgetManager;
         [SerializeField] private SettingsPanelController settingsPanelController;
         [SerializeField] private PowerTelemetryReader powerTelemetry;
+        [SerializeField] private Shader bubbleShader;
 
         private FloatingOrbBar _orbBar;
         private ISpatialSelectable _active;
@@ -39,6 +40,7 @@ namespace CineHDMI.UI
             var barGo = new GameObject("SelectionOrbBar");
             barGo.transform.SetParent(transform, false);
             _orbBar = barGo.AddComponent<FloatingOrbBar>();
+            if (bubbleShader != null) _orbBar.SetBubbleShader(bubbleShader);
             barGo.SetActive(false);
         }
 
@@ -186,8 +188,8 @@ namespace CineHDMI.UI
                     {
                         defs.Add(new FloatingOrbDef
                         {
-                            id = "fmt", icon = OrbIconKind.Toggle, tooltip = "12h / 24h",
-                            onClick = () => { w.use24Hour = !w.use24Hour; settingsStore?.NotifyChanged(immediateSave: true); }
+                            id = "sec", icon = OrbIconKind.Toggle, tooltip = "Show / Hide Seconds",
+                            onClick = () => { w.showSeconds = !w.showSeconds; settingsStore?.NotifyChanged(immediateSave: true); }
                         });
                     }
                     else
@@ -216,14 +218,31 @@ namespace CineHDMI.UI
                 return;
             }
             Vector3 pos = _active.GetSelectionAnchorPosition();
-            Vector3 facing = _active.GetSelectionFacingNormal();
             Camera cam = Camera.main;
-            if (cam != null && facing.sqrMagnitude < 0.01f)
+            if (cam != null)
             {
-                facing = (cam.transform.position - pos).normalized;
+                Vector3 toCam = cam.transform.position - pos;
+                float dist = Mathf.Max(0.25f, toCam.magnitude);
+                Vector3 dirToCam = toCam / dist;
+
+                // Smart anchor lift: floor/wall lights float clearly above the fixture; frames/widgets offset toward user
+                if (_active.SelectableKind == SpatialSelectableKind.RoomLight)
+                {
+                    pos += Vector3.up * 0.15f + dirToCam * 0.06f;
+                }
+                else
+                {
+                    pos += dirToCam * 0.04f;
+                }
+
+                // Always billboard directly toward the player's eyes regardless of wall or floor angle
+                _orbBar.transform.rotation = Quaternion.LookRotation(-dirToCam, Vector3.up);
+
+                // Distance-aware scaling so far-away frames/lights stay large and readable
+                float targetScale = Mathf.Clamp(dist / 1.15f, 0.90f, 2.65f);
+                _orbBar.transform.localScale = Vector3.Lerp(_orbBar.transform.localScale, Vector3.one * targetScale, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
             }
             _orbBar.transform.position = Vector3.Lerp(_orbBar.transform.position, pos, 1f - Mathf.Exp(-14f * Time.unscaledDeltaTime));
-            _orbBar.transform.rotation = Quaternion.LookRotation(-facing, Vector3.up);
         }
 
         public void ProcessPointer(

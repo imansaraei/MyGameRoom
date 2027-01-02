@@ -8,44 +8,81 @@ namespace CineHDMI.Core
     [Serializable]
     public sealed class ScreenEdgeLight
     {
+        public const int SlotCount = 14;
+
         public string id = string.Empty;
-        public string label = "Top-Left";
+        public string label = "TL";
+        public int slotIndex = 0; // 0..13 ordered TV perimeter slot
         public bool enabled = true;
         public bool useCustom = false;
-        // Perimeter position normalized clockwise around screen edge:
-        // 0..1 = top (left->right), 1..2 = right (top->bottom),
-        // 2..3 = bottom (right->left), 3..4 = left (bottom->top).
-        // Corners: TL=0.08, TR=0.92, BR=2.08, BL=2.92
-        public float edgeT = 0.08f;
         public float throwRange = 4.2f;
         public float glowIntensity = 1.25f;
         public float smoothing = 0.22f;
 
+        // Exact ordered 14-slot layout:
+        // Top (4):    0:TL (-1, 1),   1:TM1 (-0.333, 1),  2:TM2 (0.333, 1),  3:TR (1, 1)
+        // Right (3):  4:RT (1, 0.5),  5:RM  (1, 0),       6:RB  (1, -0.5)
+        // Bottom (4): 7:BL (-1, -1),  8:BM1 (-0.333, -1), 9:BM2 (0.333, -1), 10:BR (1, -1)
+        // Left (3):  11:LT (-1, 0.5), 12:LM (-1, 0),     13:LB  (-1, -0.5)
+        private static readonly Vector2[] SlotNormPos =
+        {
+            new Vector2(-1f,  1f), new Vector2(-0.3333f,  1f), new Vector2( 0.3333f,  1f), new Vector2(1f,  1f),
+            new Vector2( 1f,  0.5f), new Vector2(1f,  0f), new Vector2(1f, -0.5f),
+            new Vector2(-1f, -1f), new Vector2(-0.3333f, -1f), new Vector2( 0.3333f, -1f), new Vector2(1f, -1f),
+            new Vector2(-1f,  0.5f), new Vector2(-1f, 0f), new Vector2(-1f, -0.5f)
+        };
+
+        private static readonly string[] SlotShortLabels =
+        {
+            "TL", "TM1", "TM2", "TR",
+            "RT", "RM", "RB",
+            "BL", "BM1", "BM2", "BR",
+            "LT", "LM", "LB"
+        };
+
+        public static Vector2 GetSlotNormalizedPos(int slot)
+        {
+            return SlotNormPos[Mathf.Clamp(slot, 0, SlotCount - 1)];
+        }
+
+        public static Vector2 GetSlotSampleUV(int slot)
+        {
+            Vector2 np = GetSlotNormalizedPos(slot);
+            return new Vector2(
+                Mathf.Lerp(0.06f, 0.94f, np.x * 0.5f + 0.5f),
+                Mathf.Lerp(0.06f, 0.94f, np.y * 0.5f + 0.5f));
+        }
+
+        public static string GetSlotShortLabel(int slot)
+        {
+            return SlotShortLabels[Mathf.Clamp(slot, 0, SlotCount - 1)];
+        }
+
+        public static string GetSlotSideName(int slot)
+        {
+            int s = Mathf.Clamp(slot, 0, SlotCount - 1);
+            if (s <= 3) return "Top";
+            if (s <= 6) return "Right";
+            if (s <= 10) return "Bottom";
+            return "Left";
+        }
+
+        public static bool IsDefaultCornerSlot(int slot)
+        {
+            return slot == 0 || slot == 3 || slot == 7 || slot == 10;
+        }
+
         public void Clamp()
         {
-            edgeT = Mathf.Repeat(edgeT, 4.0f);
+            slotIndex = Mathf.Clamp(slotIndex, 0, SlotCount - 1);
+            label = GetSlotShortLabel(slotIndex);
             throwRange = Mathf.Clamp(throwRange, 0.0f, 8.0f);
             glowIntensity = Mathf.Clamp(glowIntensity, 0.0f, 3.0f);
             smoothing = Mathf.Clamp(smoothing, 0.04f, 0.95f);
         }
 
-        public Vector2 GetSampleUV()
-        {
-            float t = Mathf.Repeat(edgeT, 4.0f);
-            if (t < 1f) return new Vector2(Mathf.Lerp(0.06f, 0.94f, t), 0.92f);          // Top edge
-            if (t < 2f) return new Vector2(0.92f, Mathf.Lerp(0.92f, 0.08f, t - 1f));     // Right edge
-            if (t < 3f) return new Vector2(Mathf.Lerp(0.94f, 0.06f, t - 2f), 0.08f);     // Bottom edge
-            return new Vector2(0.08f, Mathf.Lerp(0.08f, 0.92f, t - 3f));                 // Left edge
-        }
-
-        public string EdgeSideName()
-        {
-            float t = Mathf.Repeat(edgeT, 4.0f);
-            if (t < 1f) return "Top";
-            if (t < 2f) return "Right";
-            if (t < 3f) return "Bottom";
-            return "Left";
-        }
+        public Vector2 GetSampleUV() => GetSlotSampleUV(slotIndex);
+        public string EdgeSideName() => GetSlotSideName(slotIndex);
     }
 
     [Serializable]
@@ -74,7 +111,7 @@ namespace CineHDMI.Core
         public string label = "Clock";
         public bool enabled = true;
         public bool use24Hour = true;
-        public bool showSeconds = false;
+        public bool showSeconds = true;
         public float scale = 1.0f;
         public float wallOffsetMeters = 0.015f;
         public float posX;
@@ -403,19 +440,42 @@ namespace CineHDMI.Core
                 }
             }
 
-            // F-016: Default 4 corner-biased screen-edge Ambilight points (TL, TR, BR, BL)
+            // F-016: Enforce exactly 14 ordered pre-made TV perimeter slots (4 Top, 3 Right, 4 Bottom, 3 Left).
+            // Migrate cleanly from legacy scattered lists so ONLY the 4 corners (TL, TR, BL, BR) start enabled.
             if (screenEdgeLights == null) screenEdgeLights = new List<ScreenEdgeLight>();
-            if (screenEdgeLights.Count == 0)
+            bool needsInit = screenEdgeLights.Count != ScreenEdgeLight.SlotCount;
+            if (!needsInit)
             {
-                screenEdgeLights.Add(new ScreenEdgeLight { id = "edge_tl", label = "Top-Left", edgeT = 0.08f, throwRange = ambilightRange, glowIntensity = ambilightIntensity, smoothing = ambilightSmoothing });
-                screenEdgeLights.Add(new ScreenEdgeLight { id = "edge_tr", label = "Top-Right", edgeT = 0.92f, throwRange = ambilightRange, glowIntensity = ambilightIntensity, smoothing = ambilightSmoothing });
-                screenEdgeLights.Add(new ScreenEdgeLight { id = "edge_br", label = "Bottom-Right", edgeT = 2.08f, throwRange = ambilightRange, glowIntensity = ambilightIntensity, smoothing = ambilightSmoothing });
-                screenEdgeLights.Add(new ScreenEdgeLight { id = "edge_bl", label = "Bottom-Left", edgeT = 2.92f, throwRange = ambilightRange, glowIntensity = ambilightIntensity, smoothing = ambilightSmoothing });
+                for (int i = 0; i < ScreenEdgeLight.SlotCount; i++)
+                {
+                    if (screenEdgeLights[i] == null || screenEdgeLights[i].id != $"slot_{i}")
+                    {
+                        needsInit = true;
+                        break;
+                    }
+                }
             }
-            if (screenEdgeLights.Count > 24) screenEdgeLights.RemoveRange(24, screenEdgeLights.Count - 24);
+            if (needsInit)
+            {
+                screenEdgeLights.Clear();
+                for (int i = 0; i < ScreenEdgeLight.SlotCount; i++)
+                {
+                    screenEdgeLights.Add(new ScreenEdgeLight
+                    {
+                        id = $"slot_{i}",
+                        slotIndex = i,
+                        label = ScreenEdgeLight.GetSlotShortLabel(i),
+                        enabled = ScreenEdgeLight.IsDefaultCornerSlot(i),
+                        useCustom = false,
+                        throwRange = ambilightRange,
+                        glowIntensity = ambilightIntensity,
+                        smoothing = ambilightSmoothing
+                    });
+                }
+            }
 
             if (customLights == null) customLights = new List<CustomRoomLight>();
-            if (customLights.Count > 20) customLights.RemoveRange(20, customLights.Count - 20);
+            if (customLights.Count > 14) customLights.RemoveRange(14, customLights.Count - 14);
             if (pictureFrames == null) pictureFrames = new List<WallPictureFrame>();
             if (pictureFrames.Count > 12) pictureFrames.RemoveRange(12, pictureFrames.Count - 12);
             if (roomWidgets == null) roomWidgets = new List<RoomWidgetData>();

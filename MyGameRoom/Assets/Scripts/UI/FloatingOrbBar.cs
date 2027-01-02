@@ -36,10 +36,10 @@ namespace CineHDMI.UI
     /// </summary>
     public sealed class FloatingOrbBar : MonoBehaviour
     {
-        private const float VisualRadius = 0.020f;
+        private const float VisualRadius = 0.025f;
         private const float FlattenZ = 0.78f;
-        private const float HitRadius = 0.035f;
-        private const float Spacing = 0.062f;
+        private const float HitRadius = 0.042f;
+        private const float Spacing = 0.074f;
 
         private static readonly int HoverColorId = Shader.PropertyToID("_HoverColor");
         private static readonly int HoverAmountId = Shader.PropertyToID("_HoverAmount");
@@ -72,11 +72,29 @@ namespace CineHDMI.UI
         private int _hoveredIdx = -1;
         private int _draggingIdx = -1;
         private Vector3 _dragStartOrigin;
+        private Shader _explicitBubbleShader;
+
+        public void SetBubbleShader(Shader shader)
+        {
+            if (shader == null) return;
+            _explicitBubbleShader = shader;
+            if (_sharedGlassMat != null)
+            {
+                Destroy(_sharedGlassMat);
+                _sharedGlassMat = new Material(shader) { enableInstancing = true };
+                for (int i = 0; i < _orbs.Count; i++)
+                {
+                    if (_orbs[i].glassRenderer != null) _orbs[i].glassRenderer.sharedMaterial = _sharedGlassMat;
+                }
+            }
+        }
 
         private void Awake()
         {
             _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            Shader glassSh = Shader.Find("CineHDMI/LiquidGlassBubble") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            Shader glassSh = _explicitBubbleShader != null
+                ? _explicitBubbleShader
+                : (Shader.Find("CineHDMI/LiquidGlassBubble") ?? Shader.Find("Universal Render Pipeline/Unlit"));
             _sharedGlassMat = new Material(glassSh) { enableInstancing = true };
 
             var s = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -128,8 +146,8 @@ namespace CineHDMI.UI
 
                 var iconGo = new GameObject("Icon");
                 iconGo.transform.SetParent(bGo.transform, false);
-                iconGo.transform.localPosition = new Vector3(0f, 0f, -VisualRadius * FlattenZ - 0.0018f);
-                iconGo.transform.localScale = new Vector3(0.022f, 0.022f, 1f);
+                iconGo.transform.localPosition = new Vector3(0f, 0f, -VisualRadius * FlattenZ - 0.0022f);
+                iconGo.transform.localScale = new Vector3(0.032f, 0.032f, 1f);
                 iconGo.AddComponent<MeshFilter>().sharedMesh = _quadMesh;
                 var imr = iconGo.AddComponent<MeshRenderer>();
                 imr.sharedMaterial = GetOrCreateIconMat(def.icon);
@@ -239,16 +257,16 @@ namespace CineHDMI.UI
         {
             var go = new GameObject("OrbTooltip");
             go.transform.SetParent(transform, false);
-            go.transform.localPosition = new Vector3(0f, -0.048f, -0.01f);
-            go.transform.localScale = Vector3.one * 0.0004f;
+            go.transform.localPosition = new Vector3(0f, -0.064f, -0.015f);
+            go.transform.localScale = Vector3.one * 0.00072f;
             _tooltipCanvas = go.AddComponent<Canvas>();
             _tooltipCanvas.renderMode = RenderMode.WorldSpace;
-            _tooltipCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(440f, 68f);
+            _tooltipCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(500f, 86f);
 
             var bg = go.AddComponent<Image>();
             bg.sprite = UiSkinGenerator.CapsuleSprite;
             bg.type = Image.Type.Sliced;
-            bg.color = new Color(0.10f, 0.12f, 0.18f, 0.78f);
+            bg.color = new Color(0.06f, 0.08f, 0.14f, 0.92f);
             bg.raycastTarget = false;
 
             var txtGo = new GameObject("Label");
@@ -256,14 +274,21 @@ namespace CineHDMI.UI
             var tr = txtGo.AddComponent<RectTransform>();
             tr.anchorMin = Vector2.zero;
             tr.anchorMax = Vector2.one;
-            tr.offsetMin = new Vector2(14f, 0f);
-            tr.offsetMax = new Vector2(-14f, 0f);
+            tr.offsetMin = new Vector2(18f, 0f);
+            tr.offsetMax = new Vector2(-18f, 0f);
             _tooltipText = txtGo.AddComponent<Text>();
             _tooltipText.font = _font;
-            _tooltipText.fontSize = 24;
+            _tooltipText.fontSize = 36;
+            _tooltipText.fontStyle = FontStyle.Bold;
             _tooltipText.color = Color.white;
             _tooltipText.alignment = TextAnchor.MiddleCenter;
+            _tooltipText.resizeTextForBestFit = true;
+            _tooltipText.resizeTextMinSize = 22;
+            _tooltipText.resizeTextMaxSize = 36;
             _tooltipText.raycastTarget = false;
+            var sh = txtGo.AddComponent<Shadow>();
+            sh.effectColor = new Color(0f, 0f, 0f, 0.72f);
+            sh.effectDistance = new Vector2(0f, -2f);
             go.SetActive(false);
         }
 
@@ -272,7 +297,7 @@ namespace CineHDMI.UI
             if (_tooltipCanvas == null || _tooltipText == null || idx < 0 || idx >= _orbs.Count) return;
             _tooltipCanvas.gameObject.SetActive(true);
             _tooltipText.text = msg;
-            _tooltipCanvas.transform.localPosition = new Vector3(_orbs[idx].root.localPosition.x, -0.048f, -0.01f);
+            _tooltipCanvas.transform.localPosition = new Vector3(_orbs[idx].root.localPosition.x, -0.064f, -0.015f);
         }
 
         private Material GetOrCreateIconMat(OrbIconKind kind)
@@ -366,7 +391,7 @@ namespace CineHDMI.UI
                             d = Mathf.Abs(p.magnitude - 0.36f);
                             break;
                     }
-                    float a = Mathf.Clamp01(1f - (d - 0.068f) / 0.03f);
+                    float a = Mathf.Clamp01(1f - (d - 0.088f) / 0.032f);
                     px[y * size + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(a * 255f));
                 }
             }

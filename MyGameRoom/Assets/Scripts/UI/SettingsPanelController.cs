@@ -30,10 +30,10 @@ namespace CineHDMI.UI
         private const float ToggleCooldownSeconds = 0.45f;
         private const float OpenAnimDuration = 0.14f;
 
-        // Fluid Glass Palette (crystal-clear refractive glass + lavender & mint liquid pills)
-        private static readonly Color ColCard = new Color(0.96f, 0.97f, 1.0f, 0.30f);
-        private static readonly Color ColTabBar = new Color(0.96f, 0.97f, 1.0f, 0.32f);
-        private static readonly Color ColBtn = new Color(0.96f, 0.97f, 1.0f, 0.42f);
+        // Fluid Glass Palette (high-contrast frosted glass + lavender & mint liquid pills)
+        private static readonly Color ColCard = new Color(0.14f, 0.16f, 0.22f, 0.46f);
+        private static readonly Color ColTabBar = new Color(0.14f, 0.16f, 0.22f, 0.50f);
+        private static readonly Color ColBtn = new Color(0.96f, 0.97f, 1.0f, 0.34f);
         private static readonly Color ColAccent = new Color(0.70f, 0.54f, 0.98f, 0.86f);
         private static readonly Color ColGreen = new Color(0.42f, 0.88f, 0.56f, 0.86f);
         private static readonly Color ColAmber = new Color(0.98f, 0.72f, 0.42f, 0.86f);
@@ -162,11 +162,11 @@ namespace CineHDMI.UI
         private Text _ambRangeBottomValueText;
         private readonly Image[] _ambSwatches = new Image[AmbilightSampler.ZoneCount];
 
-        // Lights & Orbs sub-view refs
+        // Lights & Orbs sub-view refs (14 ordered pre-made TV edge slots)
         private Text _lampCountText;
-        private readonly Button[] _zoneSelButtons = new Button[AmbilightSampler.ZoneCount];
-        private readonly Text[] _zoneSelTexts = new Text[AmbilightSampler.ZoneCount];
-        private readonly Image[] _zoneSelDots = new Image[AmbilightSampler.ZoneCount];
+        private readonly Button[] _zoneSelButtons = new Button[ScreenEdgeLight.SlotCount];
+        private readonly Text[] _zoneSelTexts = new Text[ScreenEdgeLight.SlotCount];
+        private readonly Image[] _zoneSelDots = new Image[ScreenEdgeLight.SlotCount];
         private readonly Button[] _lampSelButtons = new Button[RoomLightManager.MaxCustomLights];
         private readonly Text[] _lampSelTexts = new Text[RoomLightManager.MaxCustomLights];
         private readonly Image[] _lampSelDots = new Image[RoomLightManager.MaxCustomLights];
@@ -412,6 +412,21 @@ namespace CineHDMI.UI
             }
         }
 
+        private void LateUpdate()
+        {
+            if (_menuOrbBar == null || panelCanvas == null) return;
+            bool open = IsOpen;
+            if (_menuOrbBar.gameObject.activeSelf != open) _menuOrbBar.gameObject.SetActive(open);
+            if (!open) return;
+
+            Transform ct = panelCanvas.transform;
+            float menuScale = settingsStore != null ? settingsStore.Current.menuScale : 1.0f;
+            float halfH = PanelHeightPx * 0.5f * PanelTargetScale * menuScale;
+            _menuOrbBar.transform.position = ct.position - ct.up * (halfH + 0.052f) - ct.forward * 0.012f;
+            _menuOrbBar.transform.rotation = ct.rotation;
+            _menuOrbBar.transform.localScale = Vector3.one;
+        }
+
         private void CheckToggleInput()
         {
             if (Time.unscaledTime < _nextAllowedToggleTime) return;
@@ -508,7 +523,6 @@ namespace CineHDMI.UI
                 _openAnimProgress = 0f;
                 float menuScale = settingsStore != null ? settingsStore.Current.menuScale : 1.0f;
                 panelCanvas.transform.localScale = Vector3.one * (PanelTargetScale * menuScale * 0.90f);
-                if (_menuOrbBar != null) _menuOrbBar.transform.localScale = Vector3.one / (PanelTargetScale * menuScale);
                 SelectTab(_activeTab);
                 SyncFromSettings();
                 RefreshDynamicLabels();
@@ -557,7 +571,9 @@ namespace CineHDMI.UI
 
             for (int i = panelRect.childCount - 1; i >= 0; i--)
             {
-                Destroy(panelRect.GetChild(i).gameObject);
+                Transform child = panelRect.GetChild(i);
+                if (glassBackplateRenderer != null && child == glassBackplateRenderer.transform) continue;
+                Destroy(child.gameObject);
             }
 
             panelRect.sizeDelta = new Vector2(PanelWidthPx, PanelHeightPx);
@@ -656,7 +672,7 @@ namespace CineHDMI.UI
                 screenPlacement?.RecenterInFrontOfUser(savePose: true);
             }, out _);
 
-            MakeText(footCard, "RoadmapText", 954f, -14f, 416f, 72f, "My Cave v3.0.0", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
+            MakeText(footCard, "RoadmapText", 954f, -14f, 416f, 72f, "My Cave v3.0.1", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
 
             // 5. F-006: Menu FloatingOrbBar underneath (Resize | Move | red-hover Close X) — replaces legacy bottom bar
             BuildMenuOrbBar();
@@ -985,40 +1001,60 @@ namespace CineHDMI.UI
             _lampCountText = MakeText(rt, "LampCountTxt", 658f, -82f, 200f, 64f, "0 / 14 Lamps", 22, boldFont, ColTextPrimary, TextAnchor.MiddleLeft);
             MakeText(rt, "LampHintTxt", 870f, -82f, 494f, 64f, "Point at any orb in the room to select", 20, regularFont, ColTextMuted, TextAnchor.MiddleRight);
 
-            // Left selector card (10 screen zones + up to 14 custom lamps)
-            RectTransform listCard = MakeSlicedBox(rt, "LightSelectorCard", 36f, -162f, 552f, 526f, UiSkinGenerator.CardSprite, new Color(0.10f, 0.12f, 0.18f, 0.36f));
-            MakeText(listCard, "ZoneHdr", 20f, -14f, 512f, 28f, "SCREEN EDGE POINTS (DEFAULT 4)", 18, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
+            // Left selector card: Ordered 14-slot TV perimeter diagram (4 Top, 3 Left, 3 Right, 4 Bottom) + up to 14 custom lamps
+            RectTransform listCard = MakeSlicedBox(rt, "LightSelectorCard", 36f, -162f, 552f, 526f, UiSkinGenerator.CardSprite, new Color(0.10f, 0.12f, 0.18f, 0.42f));
+            MakeText(listCard, "ZoneHdr", 18f, -10f, 340f, 26f, "TV EDGE AMBILIGHT (14 SLOTS)", 17, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
+            _edgeSummaryText = MakeText(listCard, "EdgeSummary", 360f, -10f, 174f, 26f, "4 / 14 Active", 16, boldFont, ColGreen, TextAnchor.MiddleRight);
 
-            for (int i = 0; i < AmbilightSampler.ZoneCount; i++)
+            // Subtle TV screen rectangle inside the diagram
+            RectTransform tvBox = MakeSlicedBox(listCard, "TvDiagramBox", 132f, -92f, 288f, 102f, UiSkinGenerator.CardSprite, new Color(0.06f, 0.08f, 0.13f, 0.62f));
+            MakeText(tvBox, "TvLbl", 0f, -10f, 288f, 30f, "TV SCREEN", 17, boldFont, ColTextMuted, TextAnchor.MiddleCenter);
+            _btnEdgeMarkers = MakeDotToggleButton(tvBox, "EdgeMarkBtn", 54f, -46f, 180f, 42f, "Dots: OFF", ColBtn, () =>
             {
-                int zIdx = i;
-                int row = i / 5;
-                int col = i % 5;
-                float bx = 18f + col * 104f;
-                float by = -48f - row * 58f;
-                _zoneSelButtons[i] = MakeDotToggleButton(listCard, $"SelZone_{ZoneLabels[i]}", bx, by, 98f, 50f, ZoneLabels[i], ColBtn, () =>
+                if (settingsStore == null) return;
+                settingsStore.Current.showEdgePointMarkers = !settingsStore.Current.showEdgePointMarkers;
+                settingsStore.NotifyChanged(immediateSave: true);
+                RefreshV3DynamicLabels();
+            }, out _txtEdgeMarkers, out _dotEdgeMarkers);
+
+            void MakeEdgeChip(int slot, float bx, float by, float bw, float bh)
+            {
+                string shortLbl = ScreenEdgeLight.GetSlotShortLabel(slot);
+                _zoneSelButtons[slot] = MakeDotToggleButton(listCard, $"SelSlot_{slot}_{shortLbl}", bx, by, bw, bh, shortLbl, ColBtn, () =>
                 {
-                    roomLightManager?.SelectLight(RoomLightManager.ScreenLightPrefix + zIdx);
+                    roomLightManager?.SelectLight(RoomLightManager.ScreenLightPrefix + slot);
                     SyncLightInspector();
-                }, out _zoneSelTexts[i], out _zoneSelDots[i]);
-                _zoneSelTexts[i].fontSize = 19;
+                }, out _zoneSelTexts[slot], out _zoneSelDots[slot]);
             }
 
-            MakeText(listCard, "LampHdr", 20f, -172f, 512f, 28f, "ROOM LAMPS & ORBS", 18, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
+            // Top row (4): TL, TM1, TM2, TR
+            float[] topX = { 18f, 149f, 280f, 411f };
+            for (int c = 0; c < 4; c++) MakeEdgeChip(c, topX[c], -42f, 123f, 38f);
+            // Right column (3): RT, RM, RB
+            MakeEdgeChip(4, 434f, -86f, 100f, 36f);
+            MakeEdgeChip(5, 434f, -126f, 100f, 36f);
+            MakeEdgeChip(6, 434f, -166f, 100f, 36f);
+            // Bottom row (4): BL, BM1, BM2, BR
+            for (int c = 0; c < 4; c++) MakeEdgeChip(7 + c, topX[c], -208f, 123f, 38f);
+            // Left column (3): LT, LM, LB
+            MakeEdgeChip(11, 18f, -86f, 100f, 36f);
+            MakeEdgeChip(12, 18f, -126f, 100f, 36f);
+            MakeEdgeChip(13, 18f, -166f, 100f, 36f);
+
+            MakeText(listCard, "LampHdr", 18f, -254f, 516f, 24f, "ROOM LAMPS, STICKS & PUCKS", 16, boldFont, ColTextMuted, TextAnchor.MiddleLeft);
             for (int i = 0; i < RoomLightManager.MaxCustomLights; i++)
             {
                 int slot = i;
                 int row = i / 2;
                 int col = i % 2;
                 float bx = 18f + col * 262f;
-                float by = -208f - row * 44f;
-                _lampSelButtons[i] = MakeDotToggleButton(listCard, $"SelLamp_{i}", bx, by, 252f, 38f, $"Orb {i + 1}", ColBtn, () =>
+                float by = -282f - row * 34f;
+                _lampSelButtons[i] = MakeDotToggleButton(listCard, $"SelLamp_{i}", bx, by, 252f, 30f, $"Orb {i + 1}", ColBtn, () =>
                 {
                     if (settingsStore == null || slot >= settingsStore.Current.customLights.Count) return;
                     roomLightManager?.SelectLight(settingsStore.Current.customLights[slot].id);
                     SyncLightInspector();
                 }, out _lampSelTexts[i], out _lampSelDots[i]);
-                _lampSelTexts[i].fontSize = 18;
                 _lampSelButtons[i].gameObject.SetActive(false);
             }
 
@@ -1239,10 +1275,10 @@ namespace CineHDMI.UI
             if (_lampCountText != null)
                 _lampCountText.text = $"{s.customLights.Count} / {RoomLightManager.MaxCustomLights} Lamps";
 
-            // Highlight active screen edge point chips
+            // Highlight all 14 ordered pre-made TV edge slot chips
             bool isScreenSel = roomLightManager.IsScreenLightSelected(out int selZone);
             int edgeCount = s.screenEdgeLights.Count;
-            for (int i = 0; i < AmbilightSampler.ZoneCount; i++)
+            for (int i = 0; i < ScreenEdgeLight.SlotCount; i++)
             {
                 if (_zoneSelButtons[i] == null) continue;
                 bool active = i < edgeCount;
@@ -1250,8 +1286,8 @@ namespace CineHDMI.UI
                 if (!active) continue;
                 ScreenEdgeLight ov = s.screenEdgeLights[i];
                 bool selected = isScreenSel && selZone == i;
-                Color bg = selected ? ColAccent : (ov.useCustom ? new Color(0.42f, 0.56f, 0.92f, 0.62f) : ColBtn);
-                string chipLabel = !string.IsNullOrEmpty(ov.label) ? ov.label : $"Edge {i + 1}";
+                Color bg = selected ? ColAccent : (ov.useCustom ? new Color(0.42f, 0.56f, 0.92f, 0.68f) : (ov.enabled ? new Color(0.28f, 0.54f, 0.42f, 0.62f) : ColBtn));
+                string chipLabel = ScreenEdgeLight.GetSlotShortLabel(i);
                 SetToggleVisual(_zoneSelButtons[i], _zoneSelTexts[i], _zoneSelDots[i], chipLabel, bg, ov.enabled);
             }
 
@@ -2375,7 +2411,13 @@ namespace CineHDMI.UI
             btn.targetGraphic = rt.GetComponent<Image>();
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(onClick);
-            labelOut = MakeText(rt, "Label", 0f, 0f, w, h, label, 25, boldFont, ColTextPrimary, TextAnchor.MiddleCenter);
+            float padX = Mathf.Min(12f, w * 0.10f);
+            labelOut = MakeText(rt, "Label", padX, 0f, Mathf.Max(20f, w - padX * 2f), h, label, 23, boldFont, ColTextPrimary, TextAnchor.MiddleCenter);
+            labelOut.resizeTextForBestFit = true;
+            labelOut.resizeTextMinSize = 11;
+            labelOut.resizeTextMaxSize = Mathf.Clamp(Mathf.RoundToInt(h * 0.44f), 14, 24);
+            labelOut.horizontalOverflow = HorizontalWrapMode.Wrap;
+            labelOut.verticalOverflow = VerticalWrapMode.Truncate;
             return btn;
         }
 
@@ -2386,8 +2428,17 @@ namespace CineHDMI.UI
             btn.targetGraphic = rt.GetComponent<Image>();
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(onClick);
-            dotOut = MakeDot(rt, "Dot", 22f, -(h - 22f) * 0.5f, 22f, ColDotInactive);
-            labelOut = MakeText(rt, "Label", 52f, 0f, w - 64f, h, label, 23, boldFont, ColTextPrimary, TextAnchor.MiddleCenter);
+            float dotD = Mathf.Clamp(h * 0.34f, 11f, 20f);
+            float dotX = Mathf.Clamp(h * 0.22f, 10f, 18f);
+            dotOut = MakeDot(rt, "Dot", dotX, -(h - dotD) * 0.5f, dotD, ColDotInactive);
+            float lblX = dotX + dotD + 6f;
+            float lblW = Mathf.Max(20f, w - lblX - 8f);
+            labelOut = MakeText(rt, "Label", lblX, 0f, lblW, h, label, 21, boldFont, ColTextPrimary, TextAnchor.MiddleCenter);
+            labelOut.resizeTextForBestFit = true;
+            labelOut.resizeTextMinSize = 10;
+            labelOut.resizeTextMaxSize = Mathf.Clamp(Mathf.RoundToInt(h * 0.44f), 13, 22);
+            labelOut.horizontalOverflow = HorizontalWrapMode.Wrap;
+            labelOut.verticalOverflow = VerticalWrapMode.Truncate;
             return btn;
         }
 

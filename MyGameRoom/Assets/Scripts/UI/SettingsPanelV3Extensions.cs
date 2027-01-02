@@ -21,6 +21,7 @@ namespace CineHDMI.UI
         [SerializeField] private RoomAnchorRecalibrator roomRecalibrator;
         [SerializeField] private RoomWidgetManager roomWidgetManager;
         [SerializeField] private OnboardingController onboardingController;
+        [SerializeField] private Shader bubbleShader;
 
         private FloatingOrbBar _menuOrbBar;
         private Vector3 _menuDragStartOrigin;
@@ -65,12 +66,14 @@ namespace CineHDMI.UI
         {
             EnsureV3Refs();
             if (_menuOrbBar != null || panelCanvas == null) return;
+            // Parent to SettingsPanelController (world-space meter scale), NOT the 0.00042-scaled Canvas,
+            // so the 3 Menu Orbs always sit visibly below FooterCard at crisp constant physical size.
             var go = new GameObject("MenuFloatingOrbBar");
-            go.transform.SetParent(panelCanvas.transform, false);
-            // Positioned centered cleanly below the 1.0 cm frosted glass slab
-            go.transform.localPosition = new Vector3(0f, -PanelHeightPx * 0.5f - 108f, -18f);
-            go.transform.localScale = Vector3.one / PanelTargetScale; // back to meters!
+            go.transform.SetParent(transform, false);
+            go.transform.localScale = Vector3.one;
             _menuOrbBar = go.AddComponent<FloatingOrbBar>();
+            Shader sh = bubbleShader != null ? bubbleShader : Shader.Find("CineHDMI/LiquidGlassBubble");
+            if (sh != null) _menuOrbBar.SetBubbleShader(sh);
             _menuOrbBar.SetOrbs(new List<FloatingOrbDef>
             {
                 new FloatingOrbDef
@@ -89,7 +92,6 @@ namespace CineHDMI.UI
                             if (commit) settingsStore.NotifyChanged(immediateSave: true);
                         }
                         panelCanvas.transform.localScale = Vector3.one * (PanelTargetScale * ns);
-                        if (_menuOrbBar != null) _menuOrbBar.transform.localScale = Vector3.one / (PanelTargetScale * ns);
                         return $"Menu: {ns:0.00}x";
                     }
                 },
@@ -127,6 +129,7 @@ namespace CineHDMI.UI
                     onClick = () => SetOpen(false)
                 }
             });
+            go.SetActive(IsOpen);
             xrUiPointer?.SetMenuOrbBar(_menuOrbBar);
         }
 
@@ -376,48 +379,8 @@ namespace CineHDMI.UI
 
         private void InjectV3Controls()
         {
-            // Add F-016 Edge Points + F-010 Room Widget quick buttons cleanly inside Ambilight & Frames tabs
-            if (_tabContainers[3] != null)
-            {
-                var rt = _tabContainers[3].GetComponent<RectTransform>();
-                MakePillButton(rt, "AddEdgeBtn", 36f, -630f, 210f, 52f, "+ Edge Point", ColAccent, () =>
-                {
-                    if (settingsStore == null) return;
-                    var edges = settingsStore.Current.screenEdgeLights;
-                    if (edges.Count >= 20) return;
-                    edges.Add(new ScreenEdgeLight
-                    {
-                        id = System.Guid.NewGuid().ToString("N").Substring(0, 8),
-                        label = $"Edge {edges.Count + 1}",
-                        edgeT = (edges.Count * 0.43f) % 4f,
-                        throwRange = settingsStore.Current.ambilightRange,
-                        glowIntensity = settingsStore.Current.ambilightIntensity,
-                        smoothing = settingsStore.Current.ambilightSmoothing
-                    });
-                    settingsStore.NotifyChanged(immediateSave: true);
-                    RefreshV3DynamicLabels();
-                }, out _);
-                MakePillButton(rt, "RemEdgeBtn", 256f, -630f, 190f, 52f, "- Edge Point", ColBtn, () =>
-                {
-                    if (settingsStore == null) return;
-                    var edges = settingsStore.Current.screenEdgeLights;
-                    if (edges.Count > 1)
-                    {
-                        edges.RemoveAt(edges.Count - 1);
-                        settingsStore.NotifyChanged(immediateSave: true);
-                        RefreshV3DynamicLabels();
-                    }
-                }, out _);
-                _btnEdgeMarkers = MakeDotToggleButton(rt, "EdgeMarkBtn", 456f, -630f, 250f, 52f, "Edge Dots: OFF", ColBtn, () =>
-                {
-                    if (settingsStore == null) return;
-                    settingsStore.Current.showEdgePointMarkers = !settingsStore.Current.showEdgePointMarkers;
-                    settingsStore.NotifyChanged(immediateSave: true);
-                    RefreshV3DynamicLabels();
-                }, out _txtEdgeMarkers, out _dotEdgeMarkers);
-                _edgeSummaryText = MakeText(rt, "EdgeSummary", 720f, -630f, 640f, 52f, "4 Screen Edge Points", 20, boldFont, ColTextMuted, TextAnchor.MiddleRight);
-            }
-
+            // F-016 TV Edge Slots diagram & Dots toggle live directly inside BuildAmbLightsView (zero overlap!).
+            // Add F-010 Room Widget quick buttons cleanly inside Widgets tab header.
             if (_tabContainers[4] != null)
             {
                 var rt = _tabContainers[4].GetComponent<RectTransform>();
@@ -461,8 +424,14 @@ namespace CineHDMI.UI
             SetToggleVisual(_btnHighFov, _txtHighFov, _dotHighFov, s.powerHighFoveation ? "High Foveation: ON" : "High Foveation: OFF", s.powerHighFoveation ? ColGreen : ColBtn, s.powerHighFoveation);
             SetToggleVisual(_btnLightShader, _txtLightShader, _dotLightShader, s.powerLightweightShader ? "Lightweight Shader: ON" : "Lightweight Shader: OFF", s.powerLightweightShader ? ColGreen : ColBtn, s.powerLightweightShader);
 
-            if (_edgeSummaryText != null) _edgeSummaryText.text = $"{s.screenEdgeLights.Count} Screen Edge Points (default 4)";
-            SetToggleVisual(_btnEdgeMarkers, _txtEdgeMarkers, _dotEdgeMarkers, s.showEdgePointMarkers ? "Edge Dots: ON" : "Edge Dots: OFF", s.showEdgePointMarkers ? ColGreen : ColBtn, s.showEdgePointMarkers);
+            if (_edgeSummaryText != null)
+            {
+                int onCount = 0;
+                for (int i = 0; i < s.screenEdgeLights.Count; i++)
+                    if (s.screenEdgeLights[i] != null && s.screenEdgeLights[i].enabled) onCount++;
+                _edgeSummaryText.text = $"{onCount} / {ScreenEdgeLight.SlotCount} Active";
+            }
+            SetToggleVisual(_btnEdgeMarkers, _txtEdgeMarkers, _dotEdgeMarkers, s.showEdgePointMarkers ? "Dots: ON" : "Dots: OFF", s.showEdgePointMarkers ? ColGreen : ColBtn, s.showEdgePointMarkers);
 
             if (mediaSourceManager != null)
             {

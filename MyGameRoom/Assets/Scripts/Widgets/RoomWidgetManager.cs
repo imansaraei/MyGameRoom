@@ -11,17 +11,28 @@ using UnityEngine.UI;
 namespace CineHDMI.Widgets
 {
     /// <summary>
-    /// F-010, F-012, F-015: Spatial Room Widgets system (Clock & Battery widgets) rendered as
-    /// sleek 1.0 cm Apple frosted-glass slabs hangable on walls or floating anywhere in the room.
+    /// F-010, F-012, F-015: Spatial Room Widgets system:
+    /// - widgetType 0: Analog Clock on a circular 1.0 cm Apple frosted-glass disc
+    ///   with crisp ticks, numerals (12/3/6/9), date pill, and sweeping Hour/Minute/Second hands.
+    /// - widgetType 1: Android-style colored Battery card (Green/Yellow/Orange/Red fill bar,
+    ///   percentage centered INSIDE the battery, Charging / Losing Power status underneath).
     /// Implements ISpatialSelectable so orbs appear ONLY while selected.
     /// </summary>
     public sealed class RoomWidgetManager : MonoBehaviour, ISpatialSelectable
     {
         public const int MaxWidgets = 8;
-        private const float BaseWidth = 0.44f;
-        private const float BaseHeight = 0.19f;
+
+        private const float ClockDiameter = 0.30f;
+        private const float ClockCornerRadius = 0.149f;
+        private const float BatteryWidth = 0.42f;
+        private const float BatteryHeight = 0.22f;
         private const float GlassThickness = 0.010f;
         private const float GlassBevel = 0.0015f;
+
+        private static readonly Color ColGreen = new Color(0.18f, 0.85f, 0.40f, 0.96f);
+        private static readonly Color ColYellow = new Color(0.96f, 0.82f, 0.18f, 0.96f);
+        private static readonly Color ColOrange = new Color(0.97f, 0.54f, 0.15f, 0.96f);
+        private static readonly Color ColRed = new Color(0.94f, 0.22f, 0.26f, 0.96f);
 
         private sealed class WidgetRuntime
         {
@@ -30,9 +41,18 @@ namespace CineHDMI.Widgets
             public Transform root;
             public MeshFilter glassFilter;
             public Mesh glassMesh;
-            public Text titleText;
-            public Text primaryText;
-            public Text secondaryText;
+
+            // Analog clock refs
+            public RectTransform hourHand;
+            public RectTransform minuteHand;
+            public RectTransform secondHand;
+            public Text clockDateText;
+
+            // Android battery refs
+            public RectTransform batFillRect;
+            public Image batFillImage;
+            public Text batPctText;
+            public Text batStatusText;
         }
 
         [SerializeField] private SettingsStore settingsStore;
@@ -45,11 +65,12 @@ namespace CineHDMI.Widgets
 
         private readonly Dictionary<string, WidgetRuntime> _runtimes = new Dictionary<string, WidgetRuntime>();
         private readonly List<string> _staleIds = new List<string>(8);
+        private Texture2D _clockFaceTex;
 
         private string _selectedWidgetId = string.Empty;
         private string _placingWidgetId = string.Empty;
         private float _modeArmTime;
-        private float _nextTextRefresh;
+        private float _nextRefresh;
 
         // ISpatialSelectable
         public SpatialSelectableKind SelectableKind
@@ -83,6 +104,7 @@ namespace CineHDMI.Widgets
                 Shader sh = Shader.Find("CineHDMI/SpatialGlassPanel") ?? Shader.Find("Universal Render Pipeline/Unlit");
                 glassMaterial = new Material(sh);
             }
+            _clockFaceTex = BuildClockFaceTexture();
             SyncVisualsFromSettings();
         }
 
@@ -102,6 +124,7 @@ namespace CineHDMI.Widgets
             {
                 if (rt?.glassMesh != null) Destroy(rt.glassMesh);
             }
+            if (_clockFaceTex != null) Destroy(_clockFaceTex);
         }
 
         public RoomWidgetData GetSelectedWidget() => FindWidget(_selectedWidgetId);
@@ -146,6 +169,7 @@ namespace CineHDMI.Widgets
                 label = widgetType == 1 ? $"Battery {list.Count + 1}" : $"Clock {list.Count + 1}",
                 enabled = true,
                 use24Hour = true,
+                showSeconds = true,
                 scale = 1.0f,
                 wallOffsetMeters = 0.015f
             };
@@ -193,7 +217,8 @@ namespace CineHDMI.Widgets
         {
             RoomWidgetData w = GetSelectedWidget();
             if (w == null || !_runtimes.TryGetValue(w.id, out WidgetRuntime rt) || rt.root == null) return transform.position;
-            return rt.root.position - Vector3.up * (BaseHeight * w.scale * 0.5f + 0.075f) + w.WallNormal * 0.025f;
+            float halfH = (w.widgetType == 0 ? ClockDiameter : BatteryHeight) * w.scale * 0.5f;
+            return rt.root.position - Vector3.up * (halfH + 0.085f) + w.WallNormal * 0.03f;
         }
 
         public Vector3 GetSelectionFacingNormal()
@@ -272,23 +297,23 @@ namespace CineHDMI.Widgets
                 if (w == null || string.IsNullOrEmpty(w.id)) continue;
                 if (!_runtimes.TryGetValue(w.id, out WidgetRuntime rt))
                 {
-                    rt = CreateRuntime(w);
+                    rt = w.widgetType == 0 ? CreateAnalogClockRuntime(w) : CreateBatteryRuntime(w);
                     _runtimes[w.id] = rt;
                 }
                 ApplyTransform(rt, w);
             }
-            RefreshTexts();
+            RefreshVisuals();
         }
 
-        private WidgetRuntime CreateRuntime(RoomWidgetData w)
+        private WidgetRuntime CreateAnalogClockRuntime(RoomWidgetData w)
         {
-            var rootGo = new GameObject($"RoomWidget_{w.label}_{w.id}");
+            var rootGo = new GameObject($"RoomWidget_Clock_{w.id}");
             rootGo.transform.SetParent(transform, false);
 
-            var glassGo = new GameObject("GlassSlab");
+            var glassGo = new GameObject("GlassDisc");
             glassGo.transform.SetParent(rootGo.transform, false);
-            var mesh = new Mesh { name = $"WidgetGlass_{w.id}" };
-            CurvedScreenMesh.BuildFlatGlassSlabMesh(mesh, BaseWidth, BaseHeight, 0.022f, 0f, GlassThickness, GlassBevel, includeFrontFace: true);
+            var mesh = new Mesh { name = $"ClockGlass_{w.id}" };
+            CurvedScreenMesh.BuildFlatGlassSlabMesh(mesh, ClockDiameter, ClockDiameter, ClockCornerRadius, 0f, GlassThickness, GlassBevel, includeFrontFace: true);
             var gf = glassGo.AddComponent<MeshFilter>();
             gf.sharedMesh = mesh;
             var gm = glassGo.AddComponent<MeshRenderer>();
@@ -296,46 +321,302 @@ namespace CineHDMI.Widgets
             gm.shadowCastingMode = ShadowCastingMode.Off;
             gm.receiveShadows = false;
 
-            var canvasGo = new GameObject("WidgetCanvas");
+            var canvasGo = new GameObject("ClockCanvas");
             canvasGo.transform.SetParent(rootGo.transform, false);
             canvasGo.transform.localPosition = new Vector3(0f, 0f, -0.002f);
-            canvasGo.transform.localScale = Vector3.one * 0.0007f;
+            canvasGo.transform.localScale = Vector3.one * 0.00056f; // 500 px = 0.28 m
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
-            var crt = canvas.GetComponent<RectTransform>();
-            crt.sizeDelta = new Vector2(580f, 240f);
+            canvas.GetComponent<RectTransform>().sizeDelta = new Vector2(500f, 500f);
 
-            Text MakeTxt(string name, float y, int size, Color col, FontStyle style)
+            // Procedural dial face (dark translucent glass circle + 60 ticks + 12 bold hour ticks)
+            var dialGo = new GameObject("DialFace");
+            dialGo.transform.SetParent(canvasGo.transform, false);
+            var dialRt = dialGo.AddComponent<RectTransform>();
+            dialRt.sizeDelta = new Vector2(490f, 490f);
+            var dialImg = dialGo.AddComponent<RawImage>();
+            dialImg.texture = _clockFaceTex;
+            dialImg.raycastTarget = false;
+
+            // Bold 12, 3, 6, 9 numerals
+            void AddNum(string n, Vector2 pos)
             {
-                var go = new GameObject(name);
-                go.transform.SetParent(canvasGo.transform, false);
-                var tr = go.AddComponent<RectTransform>();
-                tr.anchorMin = new Vector2(0.06f, 0.5f);
-                tr.anchorMax = new Vector2(0.94f, 0.5f);
-                tr.sizeDelta = new Vector2(0f, size + 24f);
-                tr.anchoredPosition = new Vector2(0f, y);
-                var t = go.AddComponent<Text>();
-                t.font = font;
-                t.fontSize = size;
-                t.fontStyle = style;
-                t.color = col;
-                t.alignment = TextAnchor.MiddleCenter;
-                t.horizontalOverflow = HorizontalWrapMode.Overflow;
-                t.raycastTarget = false;
-                return t;
+                var ng = new GameObject($"Num_{n}");
+                ng.transform.SetParent(canvasGo.transform, false);
+                var nrt = ng.AddComponent<RectTransform>();
+                nrt.sizeDelta = new Vector2(90f, 64f);
+                nrt.anchoredPosition = pos;
+                var nt = ng.AddComponent<Text>();
+                nt.font = font;
+                nt.fontSize = 44;
+                nt.fontStyle = FontStyle.Bold;
+                nt.color = new Color(0.95f, 0.97f, 1f, 0.95f);
+                nt.alignment = TextAnchor.MiddleCenter;
+                nt.text = n;
+                nt.raycastTarget = false;
             }
+            AddNum("12", new Vector2(0f, 168f));
+            AddNum("3", new Vector2(168f, 0f));
+            AddNum("6", new Vector2(0f, -168f));
+            AddNum("9", new Vector2(-168f, 0f));
+
+            // Compact date label in lower dial half
+            var dateGo = new GameObject("Date");
+            dateGo.transform.SetParent(canvasGo.transform, false);
+            var drt = dateGo.AddComponent<RectTransform>();
+            drt.sizeDelta = new Vector2(180f, 42f);
+            drt.anchoredPosition = new Vector2(0f, -84f);
+            var dateText = dateGo.AddComponent<Text>();
+            dateText.font = font;
+            dateText.fontSize = 26;
+            dateText.fontStyle = FontStyle.Bold;
+            dateText.color = new Color(0.76f, 0.84f, 0.98f, 0.88f);
+            dateText.alignment = TextAnchor.MiddleCenter;
+            dateText.raycastTarget = false;
+
+            RectTransform MakeHand(string name, float width, float length, Color col)
+            {
+                var hg = new GameObject(name);
+                hg.transform.SetParent(canvasGo.transform, false);
+                var hrt = hg.AddComponent<RectTransform>();
+                hrt.anchorMin = new Vector2(0.5f, 0.5f);
+                hrt.anchorMax = new Vector2(0.5f, 0.5f);
+                hrt.pivot = new Vector2(0.5f, 0.12f);
+                hrt.anchoredPosition = Vector2.zero;
+                hrt.sizeDelta = new Vector2(width, length);
+                var img = hg.AddComponent<Image>();
+                img.sprite = UiSkinGenerator.CapsuleSprite;
+                img.type = Image.Type.Sliced;
+                img.color = col;
+                img.raycastTarget = false;
+                return hrt;
+            }
+
+            RectTransform hourH = MakeHand("HourHand", 18f, 148f, new Color(0.97f, 0.98f, 1f, 0.98f));
+            RectTransform minH = MakeHand("MinuteHand", 12f, 206f, new Color(0.92f, 0.96f, 1f, 0.96f));
+            RectTransform secH = MakeHand("SecondHand", 5f, 224f, new Color(1.0f, 0.42f, 0.28f, 0.98f));
+
+            // Center pivot cap
+            var capGo = new GameObject("CenterCap");
+            capGo.transform.SetParent(canvasGo.transform, false);
+            var capRt = capGo.AddComponent<RectTransform>();
+            capRt.sizeDelta = new Vector2(28f, 28f);
+            var capImg = capGo.AddComponent<Image>();
+            capImg.sprite = UiSkinGenerator.CircleKnobSprite;
+            capImg.color = new Color(1.0f, 0.45f, 0.30f, 1f);
+            capImg.raycastTarget = false;
 
             return new WidgetRuntime
             {
                 id = w.id,
-                type = w.widgetType,
+                type = 0,
                 root = rootGo.transform,
                 glassFilter = gf,
                 glassMesh = mesh,
-                titleText = MakeTxt("Title", 66f, 22, new Color(0.76f, 0.84f, 0.96f, 0.90f), FontStyle.Bold),
-                primaryText = MakeTxt("Primary", 2f, 68, Color.white, FontStyle.Bold),
-                secondaryText = MakeTxt("Secondary", -68f, 22, new Color(0.82f, 0.88f, 0.96f, 0.86f), FontStyle.Normal)
+                hourHand = hourH,
+                minuteHand = minH,
+                secondHand = secH,
+                clockDateText = dateText
             };
+        }
+
+        private WidgetRuntime CreateBatteryRuntime(RoomWidgetData w)
+        {
+            var rootGo = new GameObject($"RoomWidget_Battery_{w.id}");
+            rootGo.transform.SetParent(transform, false);
+
+            var glassGo = new GameObject("GlassSlab");
+            glassGo.transform.SetParent(rootGo.transform, false);
+            var mesh = new Mesh { name = $"BatteryGlass_{w.id}" };
+            CurvedScreenMesh.BuildFlatGlassSlabMesh(mesh, BatteryWidth, BatteryHeight, 0.026f, 0f, GlassThickness, GlassBevel, includeFrontFace: true);
+            var gf = glassGo.AddComponent<MeshFilter>();
+            gf.sharedMesh = mesh;
+            var gm = glassGo.AddComponent<MeshRenderer>();
+            gm.sharedMaterial = glassMaterial;
+            gm.shadowCastingMode = ShadowCastingMode.Off;
+            gm.receiveShadows = false;
+
+            var canvasGo = new GameObject("BatteryCanvas");
+            canvasGo.transform.SetParent(rootGo.transform, false);
+            canvasGo.transform.localPosition = new Vector3(0f, 0f, -0.002f);
+            canvasGo.transform.localScale = Vector3.one * 0.00074f; // ~0.38 x 0.19 m usable area
+            var canvas = canvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.GetComponent<RectTransform>().sizeDelta = new Vector2(520f, 260f);
+
+            // Android-style horizontal battery shell (rounded white border + inner dark cavity)
+            var shellGo = new GameObject("BatteryShell");
+            shellGo.transform.SetParent(canvasGo.transform, false);
+            var shellRt = shellGo.AddComponent<RectTransform>();
+            shellRt.sizeDelta = new Vector2(380f, 126f);
+            shellRt.anchoredPosition = new Vector2(-10f, 26f);
+            var shellImg = shellGo.AddComponent<Image>();
+            shellImg.sprite = UiSkinGenerator.CardSprite;
+            shellImg.type = Image.Type.Sliced;
+            shellImg.color = new Color(0.96f, 0.98f, 1f, 0.88f);
+            shellImg.raycastTarget = false;
+
+            // Positive battery nub on right
+            var nubGo = new GameObject("BatteryNub");
+            nubGo.transform.SetParent(canvasGo.transform, false);
+            var nubRt = nubGo.AddComponent<RectTransform>();
+            nubRt.sizeDelta = new Vector2(20f, 54f);
+            nubRt.anchoredPosition = new Vector2(191f, 26f);
+            var nubImg = nubGo.AddComponent<Image>();
+            nubImg.sprite = UiSkinGenerator.CapsuleSprite;
+            nubImg.type = Image.Type.Sliced;
+            nubImg.color = new Color(0.96f, 0.98f, 1f, 0.88f);
+            nubImg.raycastTarget = false;
+
+            // Dark inner track
+            var trackGo = new GameObject("BatteryTrack");
+            trackGo.transform.SetParent(shellGo.transform, false);
+            var trackRt = trackGo.AddComponent<RectTransform>();
+            trackRt.anchorMin = Vector2.zero;
+            trackRt.anchorMax = Vector2.one;
+            trackRt.offsetMin = new Vector2(10f, 10f);
+            trackRt.offsetMax = new Vector2(-10f, -10f);
+            var trackImg = trackGo.AddComponent<Image>();
+            trackImg.sprite = UiSkinGenerator.CardSprite;
+            trackImg.type = Image.Type.Sliced;
+            trackImg.color = new Color(0.08f, 0.10f, 0.14f, 0.92f);
+            trackImg.raycastTarget = false;
+
+            // Colored charge bar anchored left->right
+            var fillGo = new GameObject("BatteryFill");
+            fillGo.transform.SetParent(trackGo.transform, false);
+            var fillRt = fillGo.AddComponent<RectTransform>();
+            fillRt.anchorMin = new Vector2(0f, 0f);
+            fillRt.anchorMax = new Vector2(0.75f, 1f);
+            fillRt.offsetMin = new Vector2(3f, 3f);
+            fillRt.offsetMax = new Vector2(-3f, -3f);
+            var fillImg = fillGo.AddComponent<Image>();
+            fillImg.sprite = UiSkinGenerator.CardSprite;
+            fillImg.type = Image.Type.Sliced;
+            fillImg.color = ColGreen;
+            fillImg.raycastTarget = false;
+
+            // Bold percentage centered INSIDE the colored battery body
+            var pctGo = new GameObject("PctText");
+            pctGo.transform.SetParent(shellGo.transform, false);
+            var pctRt = pctGo.AddComponent<RectTransform>();
+            pctRt.anchorMin = Vector2.zero;
+            pctRt.anchorMax = Vector2.one;
+            pctRt.offsetMin = Vector2.zero;
+            pctRt.offsetMax = Vector2.zero;
+            var pctTxt = pctGo.AddComponent<Text>();
+            pctTxt.font = font;
+            pctTxt.fontSize = 62;
+            pctTxt.fontStyle = FontStyle.Bold;
+            pctTxt.color = Color.white;
+            pctTxt.alignment = TextAnchor.MiddleCenter;
+            pctTxt.raycastTarget = false;
+            var pctOutline = pctGo.AddComponent<Outline>();
+            pctOutline.effectColor = new Color(0f, 0f, 0f, 0.72f);
+            pctOutline.effectDistance = new Vector2(2f, -2f);
+            var pctShadow = pctGo.AddComponent<Shadow>();
+            pctShadow.effectColor = new Color(0f, 0f, 0f, 0.80f);
+            pctShadow.effectDistance = new Vector2(0f, -3f);
+
+            // Clear status line underneath ("Charging +X.X W" / "Losing Power -X.X W")
+            var stGo = new GameObject("StatusText");
+            stGo.transform.SetParent(canvasGo.transform, false);
+            var stRt = stGo.AddComponent<RectTransform>();
+            stRt.sizeDelta = new Vector2(490f, 64f);
+            stRt.anchoredPosition = new Vector2(0f, -80f);
+            var stTxt = stGo.AddComponent<Text>();
+            stTxt.font = font;
+            stTxt.fontSize = 28;
+            stTxt.fontStyle = FontStyle.Bold;
+            stTxt.color = Color.white;
+            stTxt.alignment = TextAnchor.MiddleCenter;
+            stTxt.resizeTextForBestFit = true;
+            stTxt.resizeTextMinSize = 18;
+            stTxt.resizeTextMaxSize = 30;
+            stTxt.horizontalOverflow = HorizontalWrapMode.Wrap;
+            stTxt.raycastTarget = false;
+            var stShadow = stGo.AddComponent<Shadow>();
+            stShadow.effectColor = new Color(0f, 0f, 0f, 0.78f);
+            stShadow.effectDistance = new Vector2(0f, -2f);
+
+            return new WidgetRuntime
+            {
+                id = w.id,
+                type = 1,
+                root = rootGo.transform,
+                glassFilter = gf,
+                glassMesh = mesh,
+                batFillRect = fillRt,
+                batFillImage = fillImg,
+                batPctText = pctTxt,
+                batStatusText = stTxt
+            };
+        }
+
+        private static Texture2D BuildClockFaceTexture()
+        {
+            const int size = 512;
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "AnalogClockFace",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            var px = new Color32[size * size];
+            float half = size * 0.5f;
+            float rOuter = half - 6f;
+
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x + 0.5f - half;
+                    float dy = y + 0.5f - half;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (dist > rOuter + 1.5f)
+                    {
+                        px[y * size + x] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
+                    // Translucent slate dial body with crisp white outer ring
+                    float edgeAa = Mathf.Clamp01(rOuter + 1.0f - dist);
+                    Color col = new Color(0.07f, 0.09f, 0.14f, 0.78f * edgeAa);
+                    if (dist > rOuter - 7f)
+                    {
+                        float ring = Mathf.Clamp01((dist - (rOuter - 7f)) * 0.5f);
+                        col = Color.Lerp(col, new Color(0.95f, 0.97f, 1f, 0.88f * edgeAa), ring);
+                    }
+
+                    // 60 tick marks around perimeter (bold hour ticks, extra-bold cardinal ticks)
+                    if (dist >= rOuter - 46f && dist <= rOuter - 14f)
+                    {
+                        float ang = Mathf.Atan2(dy, dx);
+                        if (ang < 0f) ang += Mathf.PI * 2f;
+                        float tickStep = (Mathf.PI * 2f) / 60f;
+                        float nearestTick = Mathf.Round(ang / tickStep);
+                        int tickIdx = Mathf.RoundToInt(nearestTick) % 60;
+                        float angDiff = Mathf.Abs(ang - nearestTick * tickStep) * dist;
+
+                        bool isHour = (tickIdx % 5) == 0;
+                        bool isCardinal = (tickIdx % 15) == 0;
+                        float innerR = isCardinal ? rOuter - 44f : (isHour ? rOuter - 36f : rOuter - 26f);
+                        float halfW = isCardinal ? 4.2f : (isHour ? 3.0f : 1.3f);
+
+                        if (dist >= innerR && angDiff <= halfW)
+                        {
+                            float tickAlpha = isHour ? 0.95f : 0.45f;
+                            col = Color.Lerp(col, new Color(1f, 1f, 1f, tickAlpha), tickAlpha);
+                        }
+                    }
+
+                    px[y * size + x] = col;
+                }
+            }
+
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            return tex;
         }
 
         private static void ApplyTransform(WidgetRuntime rt, RoomWidgetData w)
@@ -351,12 +632,12 @@ namespace CineHDMI.Widgets
 
         private void Update()
         {
-            if (Time.unscaledTime < _nextTextRefresh) return;
-            _nextTextRefresh = Time.unscaledTime + 0.5f;
-            RefreshTexts();
+            if (Time.unscaledTime < _nextRefresh) return;
+            _nextRefresh = Time.unscaledTime + 0.25f;
+            RefreshVisuals();
         }
 
-        private void RefreshTexts()
+        private void RefreshVisuals()
         {
             if (settingsStore == null) return;
             DateTime now = DateTime.Now;
@@ -366,29 +647,55 @@ namespace CineHDMI.Widgets
                 RoomWidgetData w = list[i];
                 if (w == null || !_runtimes.TryGetValue(w.id, out WidgetRuntime rt)) continue;
 
-                if (w.widgetType == 0) // Clock
+                if (w.widgetType == 0) // Analog Clock
                 {
-                    rt.titleText.text = "LOCAL TIME";
-                    string fmt = w.use24Hour
-                        ? (w.showSeconds ? "HH:mm:ss" : "HH:mm")
-                        : (w.showSeconds ? "h:mm:ss tt" : "h:mm tt");
-                    rt.primaryText.text = now.ToString(fmt);
-                    rt.secondaryText.text = now.ToString("ddd, MMM d");
-                }
-                else // Battery
-                {
-                    rt.titleText.text = "QUEST 3 POWER";
-                    if (powerTelemetry != null && powerTelemetry.BatteryPercent >= 0)
+                    float sec = now.Second + now.Millisecond * 0.001f;
+                    float min = now.Minute + sec / 60f;
+                    float hr = (now.Hour % 12) + min / 60f;
+                    if (rt.hourHand != null) rt.hourHand.localRotation = Quaternion.Euler(0f, 0f, -hr * 30f);
+                    if (rt.minuteHand != null) rt.minuteHand.localRotation = Quaternion.Euler(0f, 0f, -min * 6f);
+                    if (rt.secondHand != null)
                     {
-                        rt.primaryText.text = $"{powerTelemetry.BatteryPercent}%";
-                        string lBat = powerTelemetry.LeftControllerBatteryPct >= 0 ? $"L {powerTelemetry.LeftControllerBatteryPct}%" : "L --";
-                        string rBat = powerTelemetry.RightControllerBatteryPct >= 0 ? $"R {powerTelemetry.RightControllerBatteryPct}%" : "R --";
-                        rt.secondaryText.text = $"{powerTelemetry.StatusText}  ·  {lBat}  {rBat}";
+                        rt.secondHand.gameObject.SetActive(w.showSeconds);
+                        rt.secondHand.localRotation = Quaternion.Euler(0f, 0f, -now.Second * 6f);
                     }
-                    else
+                    if (rt.clockDateText != null) rt.clockDateText.text = now.ToString("ddd d").ToUpperInvariant();
+                }
+                else // Android-style Colored Battery
+                {
+                    int pct = powerTelemetry != null ? Mathf.Clamp(powerTelemetry.BatteryPercent, 0, 100) : 74;
+                    bool hasReading = powerTelemetry != null && powerTelemetry.BatteryPercent >= 0;
+                    float frac = hasReading ? Mathf.Clamp01(pct / 100f) : 0.74f;
+
+                    Color barCol = pct >= 60 ? ColGreen : (pct >= 35 ? ColYellow : (pct >= 16 ? ColOrange : ColRed));
+                    if (rt.batFillImage != null) rt.batFillImage.color = barCol;
+                    if (rt.batFillRect != null) rt.batFillRect.anchorMax = new Vector2(Mathf.Max(0.05f, frac), 1f);
+                    if (rt.batPctText != null) rt.batPctText.text = hasReading ? $"{pct}%" : "--%";
+
+                    if (rt.batStatusText != null)
                     {
-                        rt.primaryText.text = "--%";
-                        rt.secondaryText.text = "Reading battery...";
+                        if (powerTelemetry == null || !hasReading)
+                        {
+                            rt.batStatusText.text = "Reading battery...";
+                            rt.batStatusText.color = Color.white;
+                        }
+                        else if (powerTelemetry.NetWatts > 0.25f)
+                        {
+                            rt.batStatusText.text = $"Charging  +{powerTelemetry.NetWatts:0.0} W";
+                            rt.batStatusText.color = ColGreen;
+                        }
+                        else if (Mathf.Abs(powerTelemetry.NetWatts) <= 0.25f)
+                        {
+                            rt.batStatusText.text = "Holding Charge  0.0 W";
+                            rt.batStatusText.color = new Color(0.55f, 0.90f, 1f, 1f);
+                        }
+                        else
+                        {
+                            string plugged = powerTelemetry.IsPluggedIn ? " (plugged)" : "";
+                            string left = PowerTelemetryReader.FormatDuration(powerTelemetry.EstimatedHoursRemaining);
+                            rt.batStatusText.text = $"Losing Power  -{Mathf.Abs(powerTelemetry.NetWatts):0.0} W · ~{left}{plugged}";
+                            rt.batStatusText.color = pct <= 20 ? ColRed : ColOrange;
+                        }
                     }
                 }
             }
@@ -467,7 +774,10 @@ namespace CineHDMI.Widgets
                 if (!plane.Raycast(ray, out float enter) || enter <= 0.05f || enter > 10f || enter >= bestT) continue;
                 Vector3 wp = ray.GetPoint(enter);
                 Vector3 lp = rt.root.InverseTransformPoint(wp);
-                if (Mathf.Abs(lp.x) <= BaseWidth * 0.54f && Mathf.Abs(lp.y) <= BaseHeight * 0.58f)
+                bool inside = w.widgetType == 0
+                    ? (lp.x * lp.x + lp.y * lp.y) <= (ClockDiameter * 0.56f) * (ClockDiameter * 0.56f)
+                    : (Mathf.Abs(lp.x) <= BatteryWidth * 0.54f && Mathf.Abs(lp.y) <= BatteryHeight * 0.58f);
+                if (inside)
                 {
                     bestT = enter;
                     bestId = w.id;

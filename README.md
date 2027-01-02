@@ -1,4 +1,4 @@
-# My Cave (`v3.0.0`)
+# My Cave (`v3.0.1`)
 
 A free, open-source standalone **Meta Quest 3 / 3S** Mixed Reality space for **1080p60 PlayStation / HDMI gaming**, **local & DLNA movies**, **free built-in web browsing**, **real-room Ambilight**, **modular 60 cm Light Sticks**, **wall picture frames**, and **spatial room widgets** — built on the zero-extra-copy Vulkan foundation of [CineHDMI](https://github.com/imansaraei/CineHDMI).
 
@@ -17,11 +17,11 @@ A free, open-source standalone **Meta Quest 3 / 3S** Mixed Reality space for **1
 - **Slimmer 1.0 cm Glass (`F-013`):** Halved glass slab thickness (`2.0 cm` → **`1.0 cm`**, bevel `2.5 mm` → **`1.5 mm`**) across the main Cinema Screen (flat & curved), Glass picture frames, and the Settings Menu backplate.
 - **Apple visionOS Frosted Glass Menu + Control Orbs (`F-005`, `F-006`):** Refreshed frosted glass shader with balanced readability scrim and crisp bevel glints, plus a floating **Resize | Move | red-hover Close `X`** orb bar underneath the menu (replacing the old bottom drag handle).
 - **Color-Synced Glass Fixtures (`F-008`) & Modular Light Sticks (`F-014`):** Saturated glowing glass shader keeps Orbs, Light Sticks, and Wall Pucks richly matching their emitted color without blowing out to white. Legacy Bulbs are replaced by fixed-length **`60 cm × 2.0 cm` Light Sticks** that sit **horizontally or vertically** anywhere in your room and snap together end-to-end magnetically.
-- **Dynamic 4-Default Screen-Edge Ambilight Points (`F-016`):** Starts with **4 lightweight defaults** (`Top-Left`, `Top-Right`, `Bottom-Right`, `Bottom-Left`) and lets you add/remove/toggle invisible screen-edge points up to 24 total lights across **4 static unrolled shader tiers (`4 / 8 / 14 / 24`)**.
+- **Dynamic 14-Slot Screen-Edge Ambilight (`F-016`):** Ordered TV perimeter layout (**4 Top**: `TL`, `TM1`, `TM2`, `TR`; **3 Right**: `RT`, `RM`, `RB`; **4 Bottom**: `BL`, `BM1`, `BM2`, `BR`; **3 Left**: `LT`, `LM`, `LB`). Only the **4 corners** start enabled; toggle any slot ON/OFF from the visual TV diagram in **Menu → Ambilight → Lights & Orbs**, with zero-parallax edge dots.
 
 ### Wall Widgets, Selection-Only Orbs & Frames
-- **Spatial Room Widgets System (`F-010`):** Add hangable **1.0 cm frosted-glass Clock** (`12h/24h`, date) and **Battery** (headset %, wattage/playtime, L/R controller readout) widgets alongside up to 12 wall Picture Frames.
-- **Direct Contextual Controls & Selection-Only Orbs (`F-004`, `F-015`):** **Only the main Cinema Screen keeps permanent orbs underneath it.** Click/pinch any **Frame**, **Light (Orb / Stick / Puck)**, **Clock**, or **Battery** widget to reveal its floating action orbs (**Prev/Next**, **Resize**, **Move**, **Snap to Wall**, **Wall Distance**, **More Options**, and red-hover **Deselect `X`**).
+- **Spatial Room Widgets System (`F-010`):** Hangable **1.0 cm frosted-glass Analog Clock** (circular dial, crisp ticks, numerals, date, sweeping hour/minute/second hands) and **Android-style Colored Battery** (Green/Yellow/Orange/Red charge bar, percentage inside, clear `Charging` / `Losing Power` status underneath), alongside up to 12 wall Picture Frames.
+- **Direct Contextual Controls & Always-Facing Selection Orbs (`F-004`, `F-015`):** **Only the main Cinema Screen keeps permanent orbs underneath it.** Click/pinch any **Frame**, **Light (Orb / Stick / Puck)**, **Clock**, or **Battery** widget to reveal larger, distance-scaled, always-facing-you floating action orbs (**Prev/Next**, **Resize**, **Move**, **Snap to Wall**, **Wall Distance**, **More Options**, and red-hover **Deselect `X`**) lifted cleanly above floor/wall lights.
 - **Per-Photo Slideshow Controls (`F-003`) & Painting Filter (`F-011`):** Store independent zoom, pan X/Y, and filter choices per photo inside each frame's slideshow, plus a new **Painting** GPU Kuwahara filter (`9` filters total).
 
 ### Power Panel, Recalibration & Onboarding
@@ -40,9 +40,9 @@ A free, open-source standalone **Meta Quest 3 / 3S** Mixed Reality space for **1
 
 ### Install via ADB or SideQuest
 ```bash
-adb install -r MyCave-v3.0.0.apk
+adb install -r MyCave-v3.0.1.apk
 ```
-Or drag **`MyCave-v3.0.0.apk`** into [SideQuest](https://sidequestvr.com/) (**Developer Mode** enabled). Launch **My Cave** from **App Library → Unknown Sources**.
+Or drag **`MyCave-v3.0.1.apk`** into [SideQuest](https://sidequestvr.com/) (**Developer Mode** enabled). Launch **My Cave** from **App Library → Unknown Sources**.
 
 ---
 
@@ -63,7 +63,7 @@ Or drag **`MyCave-v3.0.0.apk`** into [SideQuest](https://sidequestvr.com/) (**De
 - **Engine:** Unity `6000.0.85f2` (URP, Vulkan, OpenXR Single Pass Instanced + SRP Foveation)
 - **Native Plugin:** `native/uvc-bridge` (`libquestuvc.so` + `QuestPowerBridge` + `QuestMediaHelper` + `QuestWebViewBridge`) → `Assets/Plugins/Android/cinehdmi-uvc-bridge.aar`
 - **SDKs:** Meta XR Core & MRUK (`210.0.0`)
-- Open the `MyGameRoom/` folder in Unity 6, then run **`MyGameRoom → Build Quest 3 APK`** from the top menu bar (outputs `Builds/MyCave-v3.0.0.apk`).
+- Open the `MyGameRoom/` folder in Unity 6, then run **`MyGameRoom → Build Quest 3 APK`** from the top menu bar (outputs `Builds/MyCave-v3.0.1.apk`).
 
 ---
 

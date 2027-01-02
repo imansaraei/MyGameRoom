@@ -146,27 +146,22 @@ namespace CineHDMI.Ambilight
             ApplyEnabledState(settingsStore == null || settingsStore.Current.ambilightEnabled);
         }
 
-        public Vector3 GetEdgeLightWorldPosition(ScreenEdgeLight edge)
+        public Vector3 GetEdgeLightWorldPosition(ScreenEdgeLight edge, float pad = 0.05f, float zForward = -0.18f)
         {
             Transform sr = screenRoot != null ? screenRoot : (screenPlacement != null ? screenPlacement.ScreenRoot : transform);
             float w = screenPlacement != null ? screenPlacement.ScreenWidthMeters : 2.2f;
             float h = screenPlacement != null ? screenPlacement.ScreenHeightMeters : 1.2375f;
             float halfW = w * 0.5f;
             float halfH = h * 0.5f;
-            const float pad = 0.06f;
-            const float zForward = -0.22f;
 
-            float t = Mathf.Repeat(edge.edgeT, 4f);
-            float lx, ly;
-            if (t < 1f) { lx = Mathf.Lerp(-halfW, halfW, t); ly = halfH + pad; }
-            else if (t < 2f) { lx = halfW + pad; ly = Mathf.Lerp(halfH, -halfH, t - 1f); }
-            else if (t < 3f) { lx = Mathf.Lerp(halfW, -halfW, t - 2f); ly = -(halfH + pad); }
-            else { lx = -(halfW + pad); ly = Mathf.Lerp(-halfH, halfH, t - 3f); }
+            Vector2 np = ScreenEdgeLight.GetSlotNormalizedPos(edge.slotIndex);
+            float lx = np.x * (halfW + pad);
+            float ly = np.y * (halfH + pad);
 
             if (settingsStore != null && settingsStore.Current.curvedScreen)
             {
                 float r = Mathf.Max(settingsStore.Current.curveRadiusMeters, w * 0.75f);
-                float theta = Mathf.Clamp(lx, -halfW - pad, halfW + pad) / r;
+                float theta = Mathf.Clamp(lx, -(halfW + pad), halfW + pad) / r;
                 float cx = r * Mathf.Sin(theta);
                 float cz = -r * (1f - Mathf.Cos(theta)) + zForward;
                 return sr.TransformPoint(new Vector3(cx, ly, cz));
@@ -177,10 +172,10 @@ namespace CineHDMI.Ambilight
         private static float GetEdgeSideRange(AppSettings s, ScreenEdgeLight edge)
         {
             if (!s.perSideAmbilightRange) return s.ambilightRange;
-            float t = Mathf.Repeat(edge.edgeT, 4f);
-            if (t < 1f) return s.ambilightRangeTop;
-            if (t < 2f) return s.ambilightRangeRight;
-            if (t < 3f) return s.ambilightRangeBottom;
+            int slot = edge.slotIndex;
+            if (slot <= 3) return s.ambilightRangeTop;
+            if (slot <= 6) return s.ambilightRangeRight;
+            if (slot <= 10) return s.ambilightRangeBottom;
             return s.ambilightRangeLeft;
         }
 
@@ -262,19 +257,23 @@ namespace CineHDMI.Ambilight
                 Color blended = Color.Lerp(_edgeCurrentColors[i], target, blend);
                 _edgeCurrentColors[i] = blended;
 
-                Vector3 lp = GetEdgeLightWorldPosition(edge);
+                Vector3 lp = GetEdgeLightWorldPosition(edge, pad: 0.05f, zForward: -0.18f);
                 float intensity = (edge.useCustom ? edge.glowIntensity : s.ambilightIntensity) * 1.45f;
                 float range = edge.useCustom ? edge.throwRange : (s.perSideAmbilightRange ? GetEdgeSideRange(s, edge) : s.ambilightRange);
 
                 if (showMarkers)
                 {
+                    // Place visual edge dot right on the TV bezel perimeter (zero parallax drift!)
+                    Vector3 dotPos = GetEdgeLightWorldPosition(edge, pad: 0.025f, zForward: -0.014f);
+                    bool isSelected = roomLightManager != null && roomLightManager.IsScreenLightSelected(out int selSlot) && selSlot == edge.slotIndex;
                     _edgeMarkers[i].SetActive(true);
-                    _edgeMarkers[i].transform.position = lp;
+                    _edgeMarkers[i].transform.position = dotPos;
+                    _edgeMarkers[i].transform.localScale = Vector3.one * (isSelected ? 0.056f : 0.042f);
                     var mr = _edgeMarkers[i].GetComponent<MeshRenderer>();
                     var mpb = _markerMpbs[i];
                     mpb.SetColor("_LightColor", blended.maxColorComponent > 0.05f ? blended : new Color(0.55f, 0.72f, 1f, 1f));
-                    mpb.SetFloat("_GlowStrength", 1.15f);
-                    mpb.SetFloat("_SelectedAmount", 0.35f);
+                    mpb.SetFloat("_GlowStrength", isSelected ? 1.55f : 1.15f);
+                    mpb.SetFloat("_SelectedAmount", isSelected ? 0.85f : 0.30f);
                     mr.SetPropertyBlock(mpb);
                 }
                 else if (_edgeMarkers[i].activeSelf)

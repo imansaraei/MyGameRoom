@@ -227,9 +227,7 @@ namespace CineHDMI.Ambilight
         {
             zoneIndex = -1;
             if (string.IsNullOrEmpty(_selectedLightId)) return false;
-            int maxEdges = (settingsStore != null && settingsStore.Current.screenEdgeLights != null)
-                ? settingsStore.Current.screenEdgeLights.Count
-                : AmbilightSampler.ZoneCount;
+            const int maxEdges = ScreenEdgeLight.SlotCount;
             if (_selectedLightId.StartsWith(ScreenLightPrefix))
             {
                 return int.TryParse(_selectedLightId.Substring(ScreenLightPrefix.Length), out zoneIndex)

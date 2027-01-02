@@ -44,7 +44,7 @@ namespace CineHDMI.Editor
         private const string Yuy2BlitMatPath = "Assets/Materials/Yuy2ToRgbaBlitMat.mat";
         private const string RegularFontPath = "Assets/Fonts/Inter-Regular.ttf";
         private const string BoldFontPath = "Assets/Fonts/Roboto-Bold.ttf";
-        private const string ApkOutputPath = "Builds/MyCave-v3.0.0.apk";
+        private const string ApkOutputPath = "Builds/MyCave-v3.0.1.apk";
 
         [MenuItem("MyGameRoom/Setup Project & Build Scene")]
         public static void SetupAndBuildScene()
@@ -116,8 +116,8 @@ namespace CineHDMI.Editor
             PlayerSettings.companyName = "Iman Saraei";
             PlayerSettings.productName = "My Cave";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.mygameroom.app");
-            PlayerSettings.bundleVersion = "3.0.0";
-            PlayerSettings.Android.bundleVersionCode = 8;
+            PlayerSettings.bundleVersion = "3.0.1";
+            PlayerSettings.Android.bundleVersionCode = 9;
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -568,10 +568,14 @@ namespace CineHDMI.Editor
             WireSerialized(widgetMgr, "mruk", mruk);
             WireSerialized(widgetMgr, "font", boldFont);
 
+            Shader bubbleSh = Shader.Find("CineHDMI/LiquidGlassBubble");
             WireSerialized(ctxOverlay, "settingsStore", settingsStore);
             WireSerialized(ctxOverlay, "frameManager", frameMgr);
             WireSerialized(ctxOverlay, "lightManager", roomLightMgr);
             WireSerialized(ctxOverlay, "widgetManager", widgetMgr);
+            WireSerialized(ctxOverlay, "settingsPanelController", panelCtrl);
+            WireSerialized(ctxOverlay, "powerTelemetry", powerTelemetry);
+            WireSerialized(ctxOverlay, "bubbleShader", bubbleSh);
 
             WireSerialized(onboardingCtrl, "settingsStore", settingsStore);
             WireSerialized(onboardingCtrl, "screenPlacement", screenPlacement);
@@ -677,6 +681,7 @@ namespace CineHDMI.Editor
             WireSerialized(panelCtrl, "roomRecalibrator", recalibrator);
             WireSerialized(panelCtrl, "roomWidgetManager", widgetMgr);
             WireSerialized(panelCtrl, "onboardingController", onboardingCtrl);
+            WireSerialized(panelCtrl, "bubbleShader", bubbleSh);
 
             WireSerialized(bubbleDock, "screenPlacement", screenPlacement);
             WireSerialized(bubbleDock, "settingsPanelController", panelCtrl);
