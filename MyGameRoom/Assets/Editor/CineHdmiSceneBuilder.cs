@@ -44,7 +44,7 @@ namespace CineHDMI.Editor
         private const string Yuy2BlitMatPath = "Assets/Materials/Yuy2ToRgbaBlitMat.mat";
         private const string RegularFontPath = "Assets/Fonts/Inter-Regular.ttf";
         private const string BoldFontPath = "Assets/Fonts/Roboto-Bold.ttf";
-        private const string ApkOutputPath = "Builds/MyCave-v3.0.1.apk";
+        private const string ApkOutputPath = "Builds/MyCave-v3.0.2.apk";
 
         [MenuItem("MyGameRoom/Setup Project & Build Scene")]
         public static void SetupAndBuildScene()
@@ -116,8 +116,8 @@ namespace CineHDMI.Editor
             PlayerSettings.companyName = "Iman Saraei";
             PlayerSettings.productName = "My Cave";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.mygameroom.app");
-            PlayerSettings.bundleVersion = "3.0.1";
-            PlayerSettings.Android.bundleVersionCode = 9;
+            PlayerSettings.bundleVersion = "3.0.2";
+            PlayerSettings.Android.bundleVersionCode = 10;
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
@@ -633,6 +633,7 @@ namespace CineHDMI.Editor
             WireSerialized(ambSampler, "screenPlacement", screenPlacement);
             WireSerialized(ambSampler, "uvcBridge", uvcBridge);
             WireSerialized(ambSampler, "yuy2BlitMaterial", yuy2BlitMat);
+            WireSerialized(uvcBridge, "yuy2BlitMaterial", yuy2BlitMat);
 
             WireSerialized(roomLightMgr, "settingsStore", settingsStore);
             WireSerialized(roomLightMgr, "screenPlacement", screenPlacement);

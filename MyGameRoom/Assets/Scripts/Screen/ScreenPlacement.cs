@@ -234,19 +234,11 @@ namespace CineHDMI.Screen
                 ? OVRManager.ProcessorPerformanceLevel.PowerSavings
                 : OVRManager.ProcessorPerformanceLevel.SustainedHigh;
 
-            // F-017 Tier 1: Higher Peripheral Foveation toggle
+            // F-017 Tier 1: Higher Peripheral Foveation toggle (true 0.0 when OFF!)
             float targetSrpFov = 0.0f;
             if (s != null && s.powerHighFoveation)
             {
                 targetSrpFov = heavyCombo ? 0.78f : 0.55f;
-            }
-            else if (heavyCombo && scale >= 1.70f)
-            {
-                targetSrpFov = 0.45f;
-            }
-            else if (ambEnabled && scale >= 1.50f)
-            {
-                targetSrpFov = 0.25f;
             }
 
             bool changed = false;
@@ -460,7 +452,7 @@ namespace CineHDMI.Screen
                 if (useLive)
                 {
                     activeTex = uvcBridge.CurrentTexture;
-                    isPackedYuy2 = uvcBridge.IsPackedYuy2;
+                    isPackedYuy2 = uvcBridge.IsPackedYuy2 && activeTex == uvcBridge.RawStagingTexture;
                     packedFmt = uvcBridge.PackedPixelFormat;
                 }
                 else

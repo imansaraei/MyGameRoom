@@ -128,7 +128,8 @@ namespace CineHDMI.Ambilight
 
             _nextSampleTime = Time.unscaledTime + SampleInterval;
             bool isPackedYuy2 = screenPlacement != null && screenPlacement.IsShowingLiveHdmi &&
-                                uvcBridge != null && uvcBridge.IsPackedYuy2 && yuy2BlitMaterial != null;
+                                uvcBridge != null && uvcBridge.IsPackedYuy2 &&
+                                src == uvcBridge.RawStagingTexture && yuy2BlitMaterial != null;
             if (isPackedYuy2)
             {
                 yuy2BlitMaterial.SetFloat("_UvcYuy2SwapUV", uvcBridge.PackedPixelFormat == 2 ? 1f : 0f);

@@ -672,7 +672,7 @@ namespace CineHDMI.UI
                 screenPlacement?.RecenterInFrontOfUser(savePose: true);
             }, out _);
 
-            MakeText(footCard, "RoadmapText", 954f, -14f, 416f, 72f, "My Cave v3.0.1", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
+            MakeText(footCard, "RoadmapText", 954f, -14f, 416f, 72f, "My Cave v3.0.2", 22, regularFont, ColTextMuted, TextAnchor.MiddleRight);
 
             // 5. F-006: Menu FloatingOrbBar underneath (Resize | Move | red-hover Close X) — replaces legacy bottom bar
             BuildMenuOrbBar();

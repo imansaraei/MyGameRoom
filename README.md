@@ -1,4 +1,4 @@
-# My Cave (`v3.0.1`)
+# My Cave (`v3.0.2`)
 
 A free, open-source standalone **Meta Quest 3 / 3S** Mixed Reality space for **1080p60 PlayStation / HDMI gaming**, **local & DLNA movies**, **free built-in web browsing**, **real-room Ambilight**, **modular 60 cm Light Sticks**, **wall picture frames**, and **spatial room widgets** — built on the zero-extra-copy Vulkan foundation of [CineHDMI](https://github.com/imansaraei/CineHDMI).
 
@@ -40,9 +40,9 @@ A free, open-source standalone **Meta Quest 3 / 3S** Mixed Reality space for **1
 
 ### Install via ADB or SideQuest
 ```bash
-adb install -r MyCave-v3.0.1.apk
+adb install -r MyCave-v3.0.2.apk
 ```
-Or drag **`MyCave-v3.0.1.apk`** into [SideQuest](https://sidequestvr.com/) (**Developer Mode** enabled). Launch **My Cave** from **App Library → Unknown Sources**.
+Or drag **`MyCave-v3.0.2.apk`** into [SideQuest](https://sidequestvr.com/) (**Developer Mode** enabled). Launch **My Cave** from **App Library → Unknown Sources**.
 
 ---
 
@@ -63,7 +63,7 @@ Or drag **`MyCave-v3.0.1.apk`** into [SideQuest](https://sidequestvr.com/) (**De
 - **Engine:** Unity `6000.0.85f2` (URP, Vulkan, OpenXR Single Pass Instanced + SRP Foveation)
 - **Native Plugin:** `native/uvc-bridge` (`libquestuvc.so` + `QuestPowerBridge` + `QuestMediaHelper` + `QuestWebViewBridge`) → `Assets/Plugins/Android/cinehdmi-uvc-bridge.aar`
 - **SDKs:** Meta XR Core & MRUK (`210.0.0`)
-- Open the `MyGameRoom/` folder in Unity 6, then run **`MyGameRoom → Build Quest 3 APK`** from the top menu bar (outputs `Builds/MyCave-v3.0.1.apk`).
+- Open the `MyGameRoom/` folder in Unity 6, then run **`MyGameRoom → Build Quest 3 APK`** from the top menu bar (outputs `Builds/MyCave-v3.0.2.apk`).
 
 ---
 

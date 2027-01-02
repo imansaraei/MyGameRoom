@@ -44,6 +44,8 @@ namespace CineHDMI.Video
         private IntPtr _renderEventFunc = IntPtr.Zero;
 #endif
 
+        [SerializeField] private Material yuy2BlitMaterial;
+
         private Texture2D _videoTexture;
         private RenderTexture _rgbaBlitRt;
         private int _texWidth;
@@ -52,9 +54,19 @@ namespace CineHDMI.Video
         private int _packedPixelFormat; // 0=RGBA, 1=YUYV, 2=UYVY
 #if UNITY_ANDROID && !UNITY_EDITOR
         private ulong _lastCpuSeq;
+        private ulong _lastBlittedCapSeq;
         private bool _initialized;
 #endif
         private float _nextPollTime;
+
+        private void Awake()
+        {
+            if (yuy2BlitMaterial == null)
+            {
+                Shader sh = Shader.Find("MyCave/Yuy2ToRgbaBlit");
+                if (sh != null) yuy2BlitMaterial = new Material(sh);
+            }
+        }
 
         public UvcSessionState State { get; private set; } = UvcSessionState.NoDevice;
         public string StatusMessage { get; private set; } = "Initializing UVC bridge...";
@@ -70,7 +82,8 @@ namespace CineHDMI.Video
         public int PackedPixelFormat => _packedPixelFormat;
         public bool IsPackedYuy2 => _packedPixelFormat == 1 || _packedPixelFormat == 2;
 
-        public Texture CurrentTexture => _videoTexture;
+        public Texture RawStagingTexture => _videoTexture;
+        public Texture CurrentTexture => (IsPackedYuy2 && _rgbaBlitRt != null) ? (Texture)_rgbaBlitRt : _videoTexture;
         public bool IsLiveSignal => State == UvcSessionState.Streaming && _videoTexture != null;
         public bool FlipY => true;
         public int Width => _texWidth;
@@ -78,31 +91,43 @@ namespace CineHDMI.Video
         public string SourceLabel => IsLiveSignal ? $"HDMI {VideoFormatLabel}" : StatusMessage;
 
         /// <summary>
-        /// Converts the packed half-width YUY2/UYVY GPU texture into a full-width RGBA RenderTexture
-        /// using the Yuy2ToRgbaBlit shader (used only when OVROverlay or AmbilightSampler requests RGBA).
+        /// Converts the packed half-width YUY2/UYVY GPU texture into a full-resolution sRGB Bilinear
+        /// RenderTexture (aniso=8) so OVROverlay, Catmull-Rom, 4-tap supersampling, and CAS sharpening
+        /// all match v2.0.2 sharpness with zero CPU libyuv conversion.
         /// </summary>
         public Texture GetRgbaTextureForOverlayOrSampling(Material yuy2BlitMat, bool flipY = false)
         {
             if (_videoTexture == null) return null;
             if (!IsPackedYuy2 || yuy2BlitMat == null) return _videoTexture;
 
-            int w = Mathf.Max(2, _texWidth);
-            int h = Mathf.Max(2, _texHeight);
-            if (_rgbaBlitRt == null || _rgbaBlitRt.width != w || _rgbaBlitRt.height != h)
-            {
-                if (_rgbaBlitRt != null) _rgbaBlitRt.Release();
-                _rgbaBlitRt = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear)
-                {
-                    name = $"UvcRgbaBlit_{w}x{h}",
-                    filterMode = FilterMode.Bilinear,
-                    wrapMode = TextureWrapMode.Clamp
-                };
-                _rgbaBlitRt.Create();
-            }
+            EnsureBlitRenderTexture(_texWidth, _texHeight);
             yuy2BlitMat.SetFloat("_UvcYuy2SwapUV", _packedPixelFormat == 2 ? 1f : 0f);
             yuy2BlitMat.SetFloat("_FlipY", flipY ? 1f : 0f);
             Graphics.Blit(_videoTexture, _rgbaBlitRt, yuy2BlitMat);
             return _rgbaBlitRt;
+        }
+
+        private void EnsureBlitRenderTexture(int width, int height)
+        {
+            int w = Mathf.Max(2, width);
+            int h = Mathf.Max(2, height);
+            if (_rgbaBlitRt != null && _rgbaBlitRt.width == w && _rgbaBlitRt.height == h)
+            {
+                return;
+            }
+            if (_rgbaBlitRt != null)
+            {
+                _rgbaBlitRt.Release();
+                Destroy(_rgbaBlitRt);
+            }
+            _rgbaBlitRt = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB)
+            {
+                name = $"UvcRgbaBlit_{w}x{h}",
+                filterMode = FilterMode.Bilinear,
+                anisoLevel = 8,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            _rgbaBlitRt.Create();
         }
 
         public void InitializeSession()
@@ -196,6 +221,21 @@ namespace CineHDMI.Video
                 else
                 {
                     TryCpuFallbackUpload();
+                }
+
+                // Decode half-width packed YUY2/UYVY -> full 1920x1080 sRGB Bilinear aniso=8 RenderTexture
+                // strictly once per new 60 Hz HDMI frame (zero redundant blits on 90/120 Hz eye frames).
+                if (IsPackedYuy2 && _videoTexture != null && yuy2BlitMaterial != null)
+                {
+                    ulong capSeq = QuestUvc_GetCapturedFrameSequence();
+                    if (_rgbaBlitRt == null || _rgbaBlitRt.width != _texWidth || _rgbaBlitRt.height != _texHeight || capSeq != _lastBlittedCapSeq)
+                    {
+                        EnsureBlitRenderTexture(_texWidth, _texHeight);
+                        yuy2BlitMaterial.SetFloat("_UvcYuy2SwapUV", _packedPixelFormat == 2 ? 1f : 0f);
+                        yuy2BlitMaterial.SetFloat("_FlipY", 0f);
+                        Graphics.Blit(_videoTexture, _rgbaBlitRt, yuy2BlitMaterial);
+                        _lastBlittedCapSeq = capSeq;
+                    }
                 }
             }
 #endif
